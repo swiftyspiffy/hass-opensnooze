@@ -22,6 +22,6 @@ Each phone gets its own [local Home Assistant webhook](https://www.home-assistan
 
 ## What stays in Home Assistant
 
-The configuration entry holds the webhook ID. The integration saves the latest accepted nightly report, observed session and connection states, timestamps, and up to 128 delivery identifiers for retry handling. It keeps live samples in memory and discards fields outside the protocol. It does not save raw requests.
+The configuration entry holds the webhook ID. For the phone and each machine, the integration saves the latest accepted nightly report, observed session and connection states, timestamps, and up to 128 delivery identifiers for retry handling. Each pairing can register up to 32 machines. Machine identifiers and model labels are visible in Home Assistant’s device and entity registries. Use opaque IDs unique to this destination and never send a serial number or a Bluetooth address. It keeps live samples in memory and discards fields outside the protocol. It does not save raw requests.
 
 Home Assistant can record entity states separately, including live readings, and include them in backups. Review recorder exclusions, dashboards, voice assistant exposure, log access and backup retention before sharing data. Removing the entry deletes its own saved state. It leaves existing recorder history, backups and copies sent by automations in place.

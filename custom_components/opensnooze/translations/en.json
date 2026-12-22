@@ -3,14 +3,14 @@
     "step": {
       "user": {
         "title": "Connect OpenSnooze",
-        "description": "Use a separate connection for each phone. No direct Bluetooth access is needed.",
+        "description": "Connect each phone once. Machines appear automatically when the app shares an update with a machine ID.",
         "data": {
-          "name": "Device name"
+          "name": "Phone name"
         }
       },
       "pair": {
         "title": "OpenSnooze pairing code",
-        "description": "In **OpenSnooze → Library → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nCheck the address and save the connection. Finish setup here before sending a test. Keep this code private.",
+        "description": "In **OpenSnooze → Settings → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nCheck the address and save the connection. Finish setup here before sending a test. Keep this code private.",
         "data": {
           "qr_code": "Pairing QR code"
         },
@@ -32,7 +32,7 @@
       },
       "pair": {
         "title": "OpenSnooze pairing code",
-        "description": "In **OpenSnooze → Library → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nKeep this code private. Viewing it leaves your existing connection unchanged.",
+        "description": "In **OpenSnooze → Settings → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nKeep this code private. Viewing it leaves your existing connection unchanged.",
         "data": {
           "qr_code": "Pairing QR code"
         },

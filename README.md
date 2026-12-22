@@ -17,15 +17,23 @@ For manual installation, copy the entire [opensnooze folder](custom_components/o
 ## Connect a phone
 
 1. In Home Assistant, open **Settings → Devices & services → Add integration → OpenSnooze**. Give each phone a distinct name.
-2. In OpenSnooze, go to **Library → Smart home → Home Assistant**. Select **Scan QR code** or paste the full address from Home Assistant. Verify that the host is yours. The QR code and URL are secret.
+2. In OpenSnooze, go to **Settings → Smart home → Home Assistant**. Select **Scan QR code** or paste the full address from Home Assistant. Verify that the host is yours. The QR code and URL are secret.
 3. Tap **Save connection** in the app and **Finish setup** in Home Assistant. Automatic sharing starts off.
 4. Open the saved destination in the app. Choose **Test events → Connection check → Send test event**. On the OpenSnooze device in Home Assistant, check that **Update** shows a new timestamp with event type `test`. This check sends no readings.
 
-**Other test events can overwrite real readings and trigger automations.** Use a separate OpenSnooze entry and destination to try them. The integration processes simulated examples like regular updates.
+**Other test events can overwrite real readings and trigger automations.** Use a separate OpenSnooze entry and destination to try them. Simulated updates affect the phone device only.
+
+## See each machine separately
+
+Keep the same pairing for all machines on one phone. When the app sends the first update with a machine ID, a new device appears under **Settings → Devices & services → OpenSnooze**. For example, **OpenSnooze AirSense 11** and **OpenSnooze AirMini** each have their own readings and Update event. Two machines of the same model get separate names, such as **AirMini** and **AirMini 2**. You can rename them in Home Assistant.
+
+- The original phone device keeps its entity IDs. It continues to show the latest accepted values across machines, without summing usage or combining reports. For an automation specific to one machine, select that machine’s entities.
+- Earlier app versions, reports without a machine ID and test events update only the phone. Previous reports stay on the phone because they cannot be attributed to a machine.
+- To forget a machine, stop sharing its updates and delete its device in Home Assistant. A new identified update will add it again. Removing the entire integration entry disconnects the phone and all its machines.
 
 ## Choose what to share
 
-Each entry creates one device with 17 entities. Enable the corresponding switches on the saved destination. Sensors show `unknown` until the first matching update.
+The phone and each machine have 17 entities. Enable the corresponding switches on the saved destination. Available readings vary by machine and source. Sensors show `unknown` until the first matching update.
 
 | In OpenSnooze | In Home Assistant |
 | --- | --- |
@@ -75,5 +83,5 @@ For a bedtime routine, use `session_started` as the event type. A session can st
 <!-- ha-marketplace:exclude-start -->
 ## Development
 
-See [Contributing](CONTRIBUTING.md) for local tests and release checks. This integration is available under the [MIT License](LICENSE).
+See [Contributing](CONTRIBUTING.md) for the [machine identity fields](CONTRIBUTING.md#machine-identity), local tests and release checks. This integration is available under the [MIT License](LICENSE).
 <!-- ha-marketplace:exclude-end -->

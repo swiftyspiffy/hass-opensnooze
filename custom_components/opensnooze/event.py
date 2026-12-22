@@ -5,12 +5,16 @@ from typing import ClassVar
 from homeassistant.components.event import EventEntity
 from homeassistant.core import callback
 
-from .entity import OpenSnoozeEntity
+from .entity import OpenSnoozeEntity, setup_devices
 from .protocol import KINDS
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([UpdateEvent(entry, "update", "Update")])
+    setup_devices(
+        entry,
+        async_add_entities,
+        lambda device: [UpdateEvent(device, "update", "Update")],
+    )
 
 
 class UpdateEvent(OpenSnoozeEntity, EventEntity):

@@ -13,6 +13,8 @@ from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
 from homeassistant.components import persistent_notification, webhook
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.aiohttp import MockRequest
@@ -242,9 +244,9 @@ async def test_webhook_body_limit(hass):
     assert await post(b"\xff") == 400
     assert await post(b"{") == 400
     assert await post(b"[]") == 400
-    assert not entry.runtime_data.state
+    assert not entry.runtime_data.phone.state
     assert await post(body) == 204
-    assert "é" not in str(entry.runtime_data.state)
+    assert "é" not in str(entry.runtime_data.phone.state)
     request.headers["Content-Type"] = "text/plain"
     assert await post(body) == 415
 
@@ -344,3 +346,262 @@ async def test_readme_connection_check(hass):
         assert "opensnooze_check" in received
     finally:
         unsubscribe()
+
+
+def devices(hass, entry):
+    return {
+        d.name: d
+        for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    }
+
+
+def machine(model="airsense_11"):
+    return {"machine_id": str(uuid4()), "machine_type": model}
+
+
+@pytest.mark.asyncio
+async def test_same_night_and_retries_are_independent(hass):
+    """A report cannot suppress a different machine's same-day or older report."""
+    entry = await add_phone(hass)
+    phone_id = devices(hass, entry)["Bedside"].id
+    original = er.async_get(hass).async_get("sensor.bedside_usage")
+    first, second, third = machine(), machine("airmini"), machine("transcend_micro")
+    report = {"date": "2026-03-02", "partial": False, "event_id": str(uuid4())}
+    state = hass.states.get
+    assert (
+        await send(hass, entry, "night_saved", **first, **report, usage_minutes=330)
+        == 204
+    )
+    assert (
+        state("event.bedside_airsense_11_update").attributes["event_type"]
+        == "night_saved"
+    )
+    assert state("sensor.bedside_usage").state == "330"
+    first_event = state("event.bedside_airsense_11_update").state
+    assert (
+        await send(hass, entry, "night_saved", **second, **report, usage_minutes=42)
+        == 204
+    )
+    assert state("sensor.bedside_usage").state == "42"
+    assert (
+        await send(
+            hass,
+            entry,
+            "night_saved",
+            **third,
+            date="2026-03-01",
+            partial=True,
+            usage_minutes=60,
+        )
+        == 204
+    )
+    assert state("sensor.bedside_transcend_micro_usage").state == "60"
+    assert state("sensor.bedside_usage").state == "42"
+    assert state("sensor.bedside_airsense_11_usage").state == "330"
+    assert state("sensor.bedside_airmini_usage").state == "42"
+    assert (
+        await send(
+            hass,
+            entry,
+            "night_saved",
+            **first,
+            date=report["date"],
+            partial=True,
+            usage_minutes=1,
+        )
+        == 204
+    )
+    assert state("event.bedside_airsense_11_update").state == first_event
+    registered = devices(hass, entry)
+    assert set(registered) == {
+        "Bedside",
+        "Bedside AirSense 11",
+        "Bedside AirMini",
+        "Bedside Transcend Micro",
+    }
+    assert registered["Bedside"].id == phone_id
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    for name, device in registered.items():
+        if name != "Bedside":
+            assert device.via_device_id == phone_id
+        assert sum(e.device_id == device.id for e in entities) == 17
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert {n: d.id for n, d in devices(hass, entry).items()} == {
+        n: d.id for n, d in registered.items()
+    }
+    assert er.async_get(hass).async_get("sensor.bedside_usage").id == original.id
+    assert (
+        await send(hass, entry, "night_saved", **first, **report, usage_minutes=999)
+        == 204
+    )
+    assert state("sensor.bedside_airsense_11_usage").state == "330"
+    assert state("sensor.bedside_airmini_usage").state == "42"
+    assert state("sensor.bedside_usage").state == "42"
+
+
+@pytest.mark.asyncio
+async def test_same_model_first_live_and_disconnect(hass, tmp_path):
+    entry = await add_phone(hass)
+    first, second = machine(), machine()
+    state = hass.states.get
+    assert await send(hass, entry, "live", **first, pressure_cm_h2o=9.5) == 204
+    path = tmp_path / ".storage" / f"opensnooze.{entry.entry_id}"
+    stored = path.read_bytes()
+    assert b"pressure_cm_h2o" not in stored
+    assert await send(hass, entry, "live", **first, pressure_cm_h2o=10) == 204
+    assert path.read_bytes() == stored
+    assert state("sensor.bedside_airsense_11_mask_pressure").state == "10"
+    assert await send(hass, entry, "session_started", **second) == 204
+    assert (
+        state("event.bedside_airsense_11_2_update").attributes["event_type"]
+        == "session_started"
+    )
+    assert await send(hass, entry, "live", **second, pressure_cm_h2o=8) == 204
+    first["machine_id"] = first["machine_id"].upper().replace("-", "")
+    assert await send(hass, entry, "connection", **first, connected=False) == 204
+    assert state("sensor.bedside_airsense_11_mask_pressure").state == "unknown"
+    assert state("sensor.bedside_airsense_11_2_mask_pressure").state == "8"
+    assert state("binary_sensor.bedside_airsense_11_connected").state == "off"
+    assert state("binary_sensor.bedside_airsense_11_2_connected").state == "unknown"
+    assert state("binary_sensor.bedside_airsense_11_therapy").state == "unknown"
+    assert state("binary_sensor.bedside_airsense_11_2_therapy").state == "on"
+    assert len(devices(hass, entry)) == 3
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state("sensor.bedside_airsense_11_2_mask_pressure").state == "unknown"
+    assert state("binary_sensor.bedside_airsense_11_2_therapy").state == "on"
+    assert await send(hass, entry, "session_ended") == 204
+    assert state("binary_sensor.bedside_therapy").state == "off"
+    assert state("binary_sensor.bedside_airsense_11_2_therapy").state == "on"
+
+
+@pytest.mark.asyncio
+async def test_machine_validation_and_privacy(hass, monkeypatch, tmp_path):
+    entry = await add_phone(hass)
+    tag = machine("hms_cpap")
+    for bad in (
+        {"machine_type": "airmini"},
+        {"machine_id": str(uuid4())},
+        {**tag, "machine_type": "private model"},
+        {**tag, "machine_id": "raw serial"},
+        {**tag, "machine_id": 123},
+        {**tag, "simulated": "false"},
+    ):
+        assert await send(hass, entry, "session_started", **bad) == 400
+    assert await send(hass, entry, "test", **tag) == 204
+    assert await send(hass, entry, "session_started", simulated=True, **tag) == 204
+    assert len(devices(hass, entry)) == 1
+    assert (
+        await send(hass, entry, "session_started", **tag, machine_name="private label")
+        == 204
+    )
+    assert "Bedside HMS-CPAP" in devices(hass, entry)
+    assert (
+        "private label"
+        not in (tmp_path / ".storage" / f"opensnooze.{entry.entry_id}").read_text()
+    )
+    assert (
+        await send(hass, entry, "session_ended", **{**tag, "machine_type": "other"})
+        == 409
+    )
+    monkeypatch.setattr("custom_components.opensnooze.MAX_MACHINES", 1)
+    assert await send(hass, entry, "session_ended", **machine("other")) == 409
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "on"
+    assert await send(hass, entry, "session_ended", **tag) == 204
+    assert hass.states.get("binary_sensor.bedside_hms_cpap_therapy").state == "off"
+    assert len(devices(hass, entry)) == 2
+
+
+@pytest.mark.asyncio
+async def test_machine_removal_and_rediscovery(hass):
+    from custom_components.opensnooze import async_remove_config_entry_device
+
+    entry = await add_phone(hass)
+    first, second = machine("airmini"), machine("airmini")
+    assert await send(hass, entry, "session_started", **first) == 204
+    assert await send(hass, entry, "session_ended", **second) == 204
+    registered = devices(hass, entry)
+    assert not await async_remove_config_entry_device(
+        hass, entry, registered["Bedside"]
+    )
+    removed = registered["Bedside AirMini"]
+    assert await async_remove_config_entry_device(hass, entry, removed)
+    dr.async_get(hass).async_remove_device(removed.id)
+    await hass.async_block_till_done()
+    assert not hass.states.get("binary_sensor.bedside_airmini_therapy")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert set(devices(hass, entry)) == {"Bedside", "Bedside AirMini 2"}
+    assert await send(hass, entry, "connection", **first, connected=True) == 204
+    assert hass.states.get("binary_sensor.bedside_airmini_therapy").state == "unknown"
+    assert hass.states.get("binary_sensor.bedside_airmini_connected").state == "on"
+    assert hass.states.get("binary_sensor.bedside_airmini_2_therapy").state == "off"
+
+
+@pytest.mark.asyncio
+async def test_upgrade_preserves_phone_and_accepts_an_older_machine_night(hass):
+    """Load the flat store used before machine support and post real HTTP JSON."""
+    entry = await add_phone(hass)
+    phone = devices(hass, entry)["Bedside"]
+    hook = entry.data["webhook_id"]
+    old = er.async_get(hass).async_get("sensor.bedside_usage")
+    store = entry.runtime_data.store
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    timestamp = datetime.now(UTC).isoformat()
+    await store.async_save(
+        {
+            "night": {"date": "2026-03-05", "partial": False, "usage_minutes": 126},
+            "night_at": timestamp,
+            "last_update": timestamp,
+            "connected": True,
+            "connected_at": timestamp,
+            "ids": [str(uuid4())],
+        }
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_start()
+    await hass.async_block_till_done()
+    assert entry.data["webhook_id"] == hook
+    assert devices(hass, entry)["Bedside"].id == phone.id
+    assert er.async_get(hass).async_get("sensor.bedside_usage").id == old.id
+    assert hass.states.get("binary_sensor.bedside_connected").state == "on"
+    url = f"http://127.0.0.1:{hass.http.server_port}" + webhook.async_generate_path(
+        hook
+    )
+    payload = {
+        "version": 1,
+        "event_type": "night_saved",
+        "time": timestamp,
+        "event_id": str(uuid4()),
+        "date": "2026-03-01",
+        "partial": False,
+        "usage_minutes": 88,
+        **machine("airmini"),
+    }
+    async with ClientSession() as client, client.post(url, json=payload) as response:
+        assert response.status == 204
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedside_usage").state == "126"
+    assert hass.states.get("sensor.bedside_airmini_usage").state == "88"
+    assert (
+        hass.states.get("event.bedside_airmini_update").attributes["event_type"]
+        == "night_saved"
+    )
+
+
+@pytest.mark.asyncio
+async def test_failed_save_can_be_retried_without_ghost_devices(hass, monkeypatch):
+    entry = await add_phone(hass)
+    tag = {**machine("other"), "event_id": str(uuid4())}
+
+    async def fail(_):
+        raise OSError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(entry.runtime_data.store, "async_save", fail)
+        assert await send(hass, entry, "session_started", **tag) == 503
+    assert len(devices(hass, entry)) == 1
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+    assert await send(hass, entry, "session_started", **tag) == 204
+    assert hass.states.get("binary_sensor.bedside_cpap_therapy").state == "on"

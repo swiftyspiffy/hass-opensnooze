@@ -1,9 +1,17 @@
 """OpenSnooze v1. No arbitrary payloads are passed to the event bus or recorder."""
 
 import math
+import re
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
+MACHINE_TYPES = {
+    "airsense_11": "AirSense 11",
+    "airmini": "AirMini",
+    "transcend_micro": "Transcend Micro",
+    "hms_cpap": "HMS-CPAP",
+    "other": "CPAP",
+}
 NIGHT = {
     "usage_minutes": ("Usage", "min"),
     "ahi": ("AHI", "events/h"),
@@ -27,6 +35,26 @@ KINDS = (
     "connection",
     "live",
 )
+
+
+def parse_machine(data: dict) -> tuple[str | None, str | None]:
+    """Only real events with a complete, opaque identity can create devices."""
+    if type(data.get("simulated", False)) is not bool:
+        raise ValueError("simulated")
+    if data["event_type"] == "test" or data.get("simulated"):
+        return None, None
+    if "machine_id" not in data and "machine_type" not in data:
+        return None, None
+    identifier = data.get("machine_id")
+    model = data.get("machine_type")
+    if not isinstance(identifier, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+        identifier,
+    ):
+        raise ValueError("machine_id")
+    if not isinstance(model, str) or model not in MACHINE_TYPES:
+        raise ValueError("machine_type")
+    return identifier.replace("-", "").lower(), model
 
 
 def parse(data: dict, now: datetime) -> tuple[str, dict, str, datetime]:

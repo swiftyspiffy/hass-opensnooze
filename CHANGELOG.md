@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.2.0 (unreleased)
+
+- Added automatic discovery and removal of individual machines under one paired phone. Each machine has its own 17 entities, retry history, report ordering and expiry timers.
+- Preserved the existing pairing, device and entity IDs. Older apps and test events continue to update the phone. Individual devices appear when the app first supplies a machine ID.
+- Updated the pairing instructions for the app’s Settings screen.
+
+## 0.1.2
 
 - Added the OpenSnooze icon, Marketplace category, local network filter, and issue tracker.
 - Updated pairing instructions to use the app’s QR scanner.

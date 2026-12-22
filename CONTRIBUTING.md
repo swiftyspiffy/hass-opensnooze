@@ -2,6 +2,31 @@
 
 Check [existing issues](https://github.com/swiftyspiffy/hass-opensnooze/issues) before reporting a problem. Use made-up examples and describe the app version, integration version, Home Assistant Core version, and steps to reproduce. Follow [the security policy](SECURITY.md) for anything sensitive.
 
+## Machine identity
+
+Version 1 accepts two optional top-level fields together on `night_saved`, `connection`, `live`, `session_started` and `session_ended`.
+
+- `machine_id` is a stable opaque identifier per machine and destination. Send 32 hex digits or a standard hyphenated UUID. Case and hyphens are normalized. Generate it independently of hardware identifiers, names, addresses and credentials. A retry uses the original machine ID and event ID.
+- `machine_type` is one of `airsense_11`, `airmini`, `transcend_micro`, `hms_cpap` or `other`. Use the same value for that ID on every update. Machine type is a label and cannot identify a particular machine.
+
+This example uses synthetic values for a temporary test instance.
+
+```json
+{
+  "version": 1,
+  "event_type": "night_saved",
+  "time": "2026-03-02T09:00:00Z",
+  "event_id": "4dd210b1-224c-4d17-a52e-c1b1fc14aae6",
+  "machine_id": "3b9bfa5f-6ca6-4fac-a24c-053e4b6a29b6",
+  "machine_type": "airmini",
+  "date": "2026-03-01",
+  "partial": false,
+  "usage_minutes": 340
+}
+```
+
+Omit both fields when the source is ambiguous or combined. Untagged updates, `test` and `simulated: true` go only to the paired phone. Identified updates apply to the machine and the phone subject to each device’s own ordering and retry checks. Test against a disposable pairing with ordinary version 1 payloads. The receiver returns HTTP 204 for accepted or duplicate updates, 400 for malformed identity fields, and 409 for a changed model or an attempt to exceed 32 machines per pairing.
+
 ## Local checks
 
 Use Python 3.14 from the repository root. These tests create temporary Home Assistant instances and use synthetic data. You need no phone, machine, live instance, or credentials.

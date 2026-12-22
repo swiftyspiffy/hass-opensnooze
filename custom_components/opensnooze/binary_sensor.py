@@ -5,28 +5,30 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 
-from .entity import OpenSnoozeEntity
+from .entity import OpenSnoozeEntity, setup_devices
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities(
-        [
-            Flag(entry, "therapy", "Therapy"),
-            Flag(entry, "connected", "Connected"),
-            Flag(entry, "partial", "Partial report"),
-        ]
+    setup_devices(
+        entry,
+        async_add_entities,
+        lambda device: [
+            Flag(device, "therapy", "Therapy"),
+            Flag(device, "connected", "Connected"),
+            Flag(device, "partial", "Partial report"),
+        ],
     )
 
 
 class Flag(OpenSnoozeEntity, BinarySensorEntity):
-    def __init__(self, entry, key, name):
-        super().__init__(entry, key, name)
+    def __init__(self, device, key, name):
+        super().__init__(device, key, name)
         if key == "connected":
             self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     @property
     def is_on(self):
-        state = self.receiver.state
+        state = self.device.state
         if self.key == "partial":
             return state.get("night", {}).get("partial")
         return state.get(self.key)
