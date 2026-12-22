@@ -10,7 +10,7 @@
       },
       "pair": {
         "title": "OpenSnooze pairing code",
-        "description": "Scan with your iPhone camera and choose **Copy Link**, or copy the address below.\n\n`{address}`\n\nPaste it in **OpenSnooze → Library → Smart home → Home Assistant**. Finish setup here before sending a test. Keep this code private.",
+        "description": "In **OpenSnooze → Library → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nCheck the address and save the connection. Finish setup here before sending a test. Keep this code private.",
         "data": {
           "qr_code": "Pairing QR code"
         },
@@ -32,7 +32,7 @@
       },
       "pair": {
         "title": "OpenSnooze pairing code",
-        "description": "Scan with your iPhone camera and choose **Copy Link**, or copy the address below.\n\n`{address}`\n\nPaste it in **OpenSnooze → Library → Smart home → Home Assistant**.",
+        "description": "In **OpenSnooze → Library → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nKeep this code private. Viewing it leaves your existing connection unchanged.",
         "data": {
           "qr_code": "Pairing QR code"
         },

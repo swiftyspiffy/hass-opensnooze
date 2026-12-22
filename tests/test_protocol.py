@@ -41,10 +41,11 @@ def test_invalid(bad):
 
 def test_allow_list_and_retry_id():
     identifier = str(uuid4())
-    kind, values, token = parse(
+    kind, values, token, instant = parse(
         {**BASE, "event_id": identifier, "name": "private", "ahi": 0}, NOW
     )
     assert (kind, token) == ("night_saved", identifier)
+    assert instant == NOW
     assert values == {
         "date": BASE["date"],
         "partial": False,

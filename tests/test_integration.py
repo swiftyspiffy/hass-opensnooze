@@ -2,14 +2,19 @@
 
 import json
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
+import yaml
+from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
-from homeassistant.components import webhook
+from homeassistant.components import persistent_notification, webhook
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.translation import async_get_translations
+from homeassistant.setup import async_setup_component
 from homeassistant.util.aiohttp import MockRequest
 
 
@@ -21,8 +26,10 @@ def pairing_address(form):
     return address
 
 
-@pytest.mark.asyncio
-async def test_local_webhook(tmp_path):
+@pytest_asyncio.fixture
+async def hass(tmp_path, monkeypatch, unused_tcp_port):
+    # Keep the test instance local and load only the integrations under test.
+    monkeypatch.setattr(bootstrap, "DEFAULT_INTEGRATIONS", set())
     shutil.copytree(
         Path(__file__).parents[1] / "custom_components", tmp_path / "custom_components"
     )
@@ -39,118 +46,301 @@ async def test_local_webhook(tmp_path):
             "unit_system": "metric",
             "internal_url": "http://homeassistant.local:8123",
         },
-        "http": {"server_host": "127.0.0.1", "server_port": 18125},
+        "http": {"server_host": "127.0.0.1", "server_port": unused_tcp_port},
         "webhook": {},
     }
     try:
         assert await bootstrap.async_from_config_dict(config, hass)
-        flow = hass.config_entries.flow
-        start = await flow.async_init("opensnooze", context={"source": "user"})
-        pair = await flow.async_configure(start["flow_id"], {"name": "Bedside"})
-        address = pairing_address(pair)
-        entry = (await flow.async_configure(pair["flow_id"], {}))["result"]
-        await hass.async_block_till_done()
-        assert entry.state.value == "loaded"
-        hook = entry.data["webhook_id"]
-        assert address == "http://homeassistant.local:8123/api/webhook/" + hook
-        receiver = entry.runtime_data
-        options = hass.config_entries.options
-        menu = await options.async_init(entry.entry_id)
-        assert menu["type"] == "menu"
-        assert menu["menu_options"] == ["pair"]
-        assert hook not in str(menu)
-        reveal = await options.async_configure(
-            menu["flow_id"], {"next_step_id": "pair"}
-        )
-        assert pairing_address(reveal) == address
-        result = await options.async_configure(
-            reveal["flow_id"], {"qr_code": "ignored"}
-        )
-        assert result["type"] == "create_entry"
-        assert entry.options == {}
-        assert entry.data == {"webhook_id": hook}
-        assert entry.runtime_data is receiver
-        assert hook not in str(hass.states.async_all())
-
-        async def send(kind, remote="192.168.1.2", method="POST", **fields):
-            data = {
-                "version": 1,
-                "event_type": kind,
-                "time": datetime.now(UTC).isoformat(),
-                **fields,
-            }
-            request = MockRequest(
-                json.dumps(data).encode(),
-                "test",
-                method=method,
-                remote=remote,
-                headers={"Content-Type": "application/json"},
-            )
-            response = await webhook.async_handle_webhook(hass, hook, request)
-            await hass.async_block_till_done()
-            return response.status
-
-        state = hass.states.get
-        assert state("binary_sensor.bedside_therapy").state == "unknown"
-        assert await send("session_started", remote="8.8.8.8") == 200
-        assert state("binary_sensor.bedside_therapy").state == "unknown"
-        assert await send("test", method="GET") == 405
-        assert await send("connection", connected=True) == 204
-        assert state("binary_sensor.bedside_connected").state == "on"
-        assert await send("test") == 204
-        assert state("event.bedside_update").attributes["event_type"] == "test"
-        token = str(uuid4())
-        assert await send("session_started", event_id=token) == 204
-        assert state("binary_sensor.bedside_therapy").state == "on"
-        first = state("event.bedside_update").state
-        assert await send("session_started", event_id=token) == 204
-        assert state("event.bedside_update").state == first
-        assert await send("live", pressure_cm_h2o=9.2) == 204
-        assert state("sensor.bedside_mask_pressure").state == "9.2"
-        assert await send("connection", connected=False) == 204
-        assert state("binary_sensor.bedside_therapy").state == "on"
-        assert state("sensor.bedside_mask_pressure").state == "unknown"
-        assert await send("session_ended") == 204
-        assert (
-            await send(
-                "night_saved", date="2026-12-01", partial=True, usage_minutes=399, ahi=0
-            )
-            == 204
-        )
-        assert state("sensor.bedside_ahi").state == "0"
-        assert (
-            await send(
-                "night_saved",
-                date="2026-12-01",
-                partial=False,
-                usage_minutes=430,
-                total_leak_l_min=12,
-            )
-            == 204
-        )
-        assert state("sensor.bedside_ahi").state == "unknown"
-        assert state("sensor.bedside_leak").state == "unknown"
-        assert state("sensor.bedside_total_leak").state == "12"
-        assert await hass.config_entries.async_reload(entry.entry_id)
-        await hass.async_block_till_done()
-        assert state("sensor.bedside_usage").state == "430"
-        assert state("binary_sensor.bedside_therapy").state == "off"
-        assert state("binary_sensor.bedside_connected").state == "off"
-        assert await send("session_started", event_id=token) == 204
-        assert state("binary_sensor.bedside_therapy").state == "off"
-        assert (
-            await send(
-                "night_saved", date="2026-11-30", partial=False, usage_minutes=13
-            )
-            == 204
-        )
-        assert state("sensor.bedside_usage").state == "430"
-        assert await send("live", respiratory_rate=False) == 400
-        assert await send("connection", connected=1) == 400
-        assert await send("session_ended", time="2020-01-01T00:00:00Z") == 400
-        await hass.config_entries.async_remove(entry.entry_id)
-        await hass.async_block_till_done()
-        assert await send("test") == 200
-        assert not (tmp_path / ".storage" / f"opensnooze.{entry.entry_id}").exists()
+        yield hass
     finally:
         await hass.async_stop(force=True)
+
+
+async def add_phone(hass, name="Bedside"):
+    flow = hass.config_entries.flow
+    start = await flow.async_init("opensnooze", context={"source": "user"})
+    pair = await flow.async_configure(start["flow_id"], {"name": name})
+    address = pairing_address(pair)
+    entry = (await flow.async_configure(pair["flow_id"], {}))["result"]
+    await hass.async_block_till_done()
+    assert entry.state.value == "loaded"
+    assert (
+        address
+        == "http://homeassistant.local:8123/api/webhook/" + entry.data["webhook_id"]
+    )
+    return entry
+
+
+async def send(hass, entry, kind, remote="192.168.1.2", method="POST", **fields):
+    data = {
+        "version": 1,
+        "event_type": kind,
+        "time": datetime.now(UTC).isoformat(),
+        **fields,
+    }
+    request = MockRequest(
+        json.dumps(data).encode(),
+        "test",
+        method=method,
+        remote=remote,
+        headers={"Content-Type": "application/json"},
+    )
+    response = await webhook.async_handle_webhook(
+        hass, entry.data["webhook_id"], request
+    )
+    await hass.async_block_till_done()
+    return response.status
+
+
+@pytest.mark.asyncio
+async def test_local_webhook(hass, tmp_path):
+    entry = await add_phone(hass)
+    hook = entry.data["webhook_id"]
+    for category in ("config", "options"):
+        labels = await async_get_translations(hass, "en", category, ["opensnooze"])
+        assert (
+            "{address}"
+            in labels[f"component.opensnooze.{category}.step.pair.description"]
+        )
+    address = "http://homeassistant.local:8123/api/webhook/" + hook
+    receiver = entry.runtime_data
+    options = hass.config_entries.options
+    menu = await options.async_init(entry.entry_id)
+    assert menu["type"] == "menu"
+    assert menu["menu_options"] == ["pair"]
+    assert hook not in str(menu)
+    reveal = await options.async_configure(menu["flow_id"], {"next_step_id": "pair"})
+    assert pairing_address(reveal) == address
+    result = await options.async_configure(reveal["flow_id"], {"qr_code": "ignored"})
+    assert result["type"] == "create_entry"
+    assert entry.options == {}
+    assert entry.data == {"webhook_id": hook}
+    assert entry.runtime_data is receiver
+    assert hook not in str(hass.states.async_all())
+
+    state = hass.states.get
+    assert state("binary_sensor.bedside_therapy").state == "unknown"
+    assert await send(hass, entry, "session_started", remote="8.8.8.8") == 200
+    assert state("binary_sensor.bedside_therapy").state == "unknown"
+    assert await send(hass, entry, "test", method="GET") == 405
+    assert await send(hass, entry, "connection", connected=True) == 204
+    assert state("binary_sensor.bedside_connected").state == "on"
+    assert await send(hass, entry, "test") == 204
+    assert state("event.bedside_update").attributes["event_type"] == "test"
+    token = str(uuid4())
+    assert await send(hass, entry, "session_started", event_id=token) == 204
+    assert state("binary_sensor.bedside_therapy").state == "on"
+    first = state("event.bedside_update").state
+    assert await send(hass, entry, "session_started", event_id=token) == 204
+    assert state("event.bedside_update").state == first
+    assert await send(hass, entry, "live", pressure_cm_h2o=9.2) == 204
+    assert state("sensor.bedside_mask_pressure").state == "9.2"
+    assert await send(hass, entry, "connection", connected=False) == 204
+    assert state("binary_sensor.bedside_therapy").state == "on"
+    assert state("sensor.bedside_mask_pressure").state == "unknown"
+    assert await send(hass, entry, "session_ended") == 204
+    assert (
+        await send(
+            hass,
+            entry,
+            "night_saved",
+            date="2026-12-01",
+            partial=True,
+            usage_minutes=399,
+            ahi=0,
+        )
+        == 204
+    )
+    assert state("sensor.bedside_ahi").state == "0"
+    assert (
+        await send(
+            hass,
+            entry,
+            "night_saved",
+            date="2026-12-01",
+            partial=False,
+            usage_minutes=430,
+            total_leak_l_min=12,
+        )
+        == 204
+    )
+    assert state("sensor.bedside_ahi").state == "unknown"
+    assert state("sensor.bedside_leak").state == "unknown"
+    assert state("sensor.bedside_total_leak").state == "12"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state("sensor.bedside_usage").state == "430"
+    assert state("binary_sensor.bedside_therapy").state == "off"
+    assert state("binary_sensor.bedside_connected").state == "off"
+    assert await send(hass, entry, "session_started", event_id=token) == 204
+    assert state("binary_sensor.bedside_therapy").state == "off"
+    assert (
+        await send(
+            hass,
+            entry,
+            "night_saved",
+            date="2026-11-30",
+            partial=False,
+            usage_minutes=13,
+        )
+        == 204
+    )
+    assert state("sensor.bedside_usage").state == "430"
+    assert await send(hass, entry, "live", respiratory_rate=False) == 400
+    assert await send(hass, entry, "connection", connected=1) == 400
+    assert await send(hass, entry, "session_ended", time="2020-01-01T00:00:00Z") == 400
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await send(hass, entry, "test") == 200
+    assert not (tmp_path / ".storage" / f"opensnooze.{entry.entry_id}").exists()
+
+
+@pytest.mark.asyncio
+async def test_webhook_body_limit(hass):
+    """The limit counts bytes, includes split requests and stops reading early."""
+    entry = await add_phone(hass)
+    hook = entry.data["webhook_id"]
+
+    class SplitRequest(MockRequest):
+        @property
+        def content(self):
+            return self
+
+        async def read(self, size):
+            chunk = self.remaining[: min(size, 67)]
+            self.remaining = self.remaining[len(chunk) :]
+            return chunk
+
+    request = SplitRequest(
+        b"",
+        "test",
+        method="POST",
+        remote="192.168.1.2",
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+
+    async def post(body):
+        request.remaining = body
+        return (await webhook.async_handle_webhook(hass, hook, request)).status
+
+    body = (
+        json.dumps(
+            {
+                "version": 1,
+                "event_type": "test",
+                "time": datetime.now(UTC).isoformat(),
+                "ignored": "é" * 100,
+            },
+            ensure_ascii=False,
+        )
+        .encode()
+        .ljust(4096)
+    )
+    assert await post(body + b" ") == 413
+    assert await post(body + b" " * 2048) == 413
+    assert len(request.remaining) == 2047
+    assert await post(b"\xff") == 400
+    assert await post(b"{") == 400
+    assert await post(b"[]") == 400
+    assert not entry.runtime_data.state
+    assert await post(body) == 204
+    assert "é" not in str(entry.runtime_data.state)
+    request.headers["Content-Type"] = "text/plain"
+    assert await post(body) == 415
+
+
+@pytest.mark.asyncio
+async def test_report_order_and_phone_isolation(hass):
+    first = await add_phone(hass)
+    second = await add_phone(hass, "Other")
+    assert first.data["webhook_id"] != second.data["webhook_id"]
+    now = datetime.now(UTC)
+    earlier = (now - timedelta(minutes=1)).isoformat()
+    report = {"date": "2026-03-02", "partial": False, "usage_minutes": 300}
+    assert await send(hass, first, "night_saved", **report, time=now.isoformat()) == 204
+    last_event = hass.states.get("event.bedside_update").state
+    for change in ({"partial": True}, {"time": earlier}):
+        assert (
+            await send(hass, first, "night_saved", **(report | change), score=88) == 204
+        )
+        assert hass.states.get("sensor.bedside_score").state == "unknown"
+        assert hass.states.get("event.bedside_update").state == last_event
+    assert hass.states.get("sensor.other_usage").state == "unknown"
+    assert await send(hass, second, "session_started", time=now.isoformat()) == 204
+    assert await send(hass, second, "session_ended", time=earlier) == 204
+    assert hass.states.get("binary_sensor.other_therapy").state == "on"
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_live_readings_are_transient(hass, tmp_path):
+    entry = await add_phone(hass)
+    assert await send(hass, entry, "session_started") == 204
+    last_event = hass.states.get("event.bedside_update").state
+    path = tmp_path / ".storage" / f"opensnooze.{entry.entry_id}"
+    stored = path.read_bytes()
+    assert (
+        await send(
+            hass,
+            entry,
+            "live",
+            pressure_cm_h2o=8.5,
+            live_leak_l_min=4,
+            respiratory_rate=13,
+            tidal_volume_ml=500,
+            minute_ventilation_l_min=6.5,
+        )
+        == 204
+    )
+    readings = {
+        "mask_pressure": "8.5",
+        "current_leak": "4",
+        "respiratory_rate": "13",
+        "tidal_volume": "500",
+        "minute_ventilation": "6.5",
+    }
+    for key, value in readings.items():
+        assert hass.states.get(f"sensor.bedside_{key}").state == value
+    assert path.read_bytes() == stored
+    assert hass.states.get("event.bedside_update").state == last_event
+    assert await send(hass, entry, "session_ended") == 204
+    for key in readings:
+        assert hass.states.get(f"sensor.bedside_{key}").state == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_readme_connection_check(hass):
+    """Run the documented automation against a real Update event."""
+    entry = await add_phone(hass, "OpenSnooze")
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    example = yaml.safe_load(readme.split("```yaml\n", 1)[1].split("```", 1)[0])
+    assert await async_setup_component(hass, "automation", {"automation": [example]})
+    await hass.async_start()
+    await hass.async_block_till_done()
+
+    received = []
+    unsubscribe = persistent_notification.async_register_callback(
+        hass, lambda _, notifications: received.extend(notifications)
+    )
+    try:
+        assert await send(hass, entry, "connection", connected=True) == 204
+        assert "opensnooze_check" not in received
+        url = f"http://127.0.0.1:{hass.http.server_port}" + webhook.async_generate_path(
+            entry.data["webhook_id"]
+        )
+        payload = {
+            "version": 1,
+            "event_type": "test",
+            "time": datetime.now(UTC).isoformat(),
+            "simulated": True,
+            "event_id": str(uuid4()),
+        }
+        async with (
+            ClientSession() as client,
+            client.post(url, json=payload) as response,
+        ):
+            assert response.status == 204
+        await hass.async_block_till_done()
+        assert "opensnooze_check" in received
+    finally:
+        unsubscribe()

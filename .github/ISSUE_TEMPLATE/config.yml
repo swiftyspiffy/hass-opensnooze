@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/swiftyspiffy/hass-opensnooze/blob/main/SECURITY.md
+    about: Keep pairing details and security reports out of public issues.
+  - name: OpenSnooze app support
+    url: https://opensnooze.app/feedback
+    about: Get help with the iPhone or iPad app.

@@ -29,7 +29,7 @@ KINDS = (
 )
 
 
-def parse(data: dict, now: datetime) -> tuple[str, dict, str]:
+def parse(data: dict, now: datetime) -> tuple[str, dict, str, datetime]:
     """Validate and normalize one message before changing state."""
     if (
         not isinstance(data, dict)
@@ -89,4 +89,4 @@ def parse(data: dict, now: datetime) -> tuple[str, dict, str]:
         values["connected"] = data["connected"]
     if kind.startswith("session_"):
         values["therapy"] = kind == "session_started"
-    return kind, values, ident
+    return kind, values, ident, instant

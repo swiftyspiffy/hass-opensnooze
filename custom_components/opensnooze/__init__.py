@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 
 from aiohttp import web
@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from .protocol import parse
 
 DOMAIN = "opensnooze"
+MAX_BODY_BYTES = 4096
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
 _LOGGER = logging.getLogger(__name__)
@@ -76,24 +77,28 @@ class Receiver:
         self.state = await self.store.async_load() or {}
         for key in ("therapy", "connected"):
             if key in self.state:
-                age = dt_util.utcnow() - dt_util.parse_datetime(self.state[key + "_at"])
+                age = dt_util.utcnow() - datetime.fromisoformat(self.state[key + "_at"])
                 self.expire(
                     key, timedelta(hours=16).total_seconds() - age.total_seconds()
                 )
 
     async def handle(self, hass, webhook_id, request):
         if (
-            request.headers.get("Content-Type", "").split(";")[0].lower()
+            request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
             != "application/json"
         ):
             return web.Response(status=415)
         try:
-            text = await request.text()
-            if len(text) > 4096:
-                return web.Response(status=413)
-            payload = json.loads(text)
+            # Bound the decoded request stream even when Content-Length is absent.
+            stream = request.content
+            body = bytearray()
+            while chunk := await stream.read(MAX_BODY_BYTES + 1 - len(body)):
+                body.extend(chunk)
+                if len(body) > MAX_BODY_BYTES:
+                    return web.Response(status=413)
+            payload = json.loads(body.decode("utf-8"))
             now = dt_util.utcnow()
-            kind, values, ident = parse(payload, now)
+            kind, values, ident, instant = parse(payload, now)
         except (
             ValueError,
             KeyError,
@@ -124,20 +129,18 @@ class Receiver:
                 if values["date"] == previous.get("date"):
                     if previous["partial"] is False and values["partial"] is True:
                         return web.Response(status=204)
-                    if dt_util.parse_datetime(payload["time"]) < dt_util.parse_datetime(
-                        self.state["night_at"]
-                    ):
+                    if instant < datetime.fromisoformat(self.state["night_at"]):
                         return web.Response(status=204)
                 new["night"] = values
-                new["night_at"] = payload["time"]
+                new["night_at"] = instant.isoformat()
             else:
                 for key, value in values.items():
-                    if key + "_at" in new and dt_util.parse_datetime(
-                        payload["time"]
-                    ) < dt_util.parse_datetime(new[key + "_at"]):
+                    if key + "_at" in new and instant < datetime.fromisoformat(
+                        new[key + "_at"]
+                    ):
                         return web.Response(status=204)
                     new[key] = value
-                    new[key + "_at"] = payload["time"]
+                    new[key + "_at"] = instant.isoformat()
             try:
                 await self.store.async_save(new)
             except (HomeAssistantError, OSError):
