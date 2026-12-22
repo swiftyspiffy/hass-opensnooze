@@ -5,11 +5,13 @@ Local push integration for OpenSnooze on iPhone and iPad. Your phone keeps the B
 ## Setup
 
 1. Copy the entire folder [custom_components/opensnooze](custom_components/opensnooze) into your Home Assistant configuration directory under **custom_components**. Restart Home Assistant. Tested on Home Assistant Core 2026.12.3.
-2. Open **Settings → Devices & services → Add integration → OpenSnooze**. Name the phone, copy its private local webhook URL, then finish setup. Check the host matches the address you normally use on your home network.
+2. Open **Settings → Devices & services → Add integration → OpenSnooze**. Name the phone, copy the private address or scan the QR code and copy the link, then finish setup. Check the host matches the address you normally use on your home network.
 3. On the same local network, open **OpenSnooze → Library → Smart home → Home Assistant**. Paste the URL and save. Tap the new destination and **Send a test**. Look for a test on the Update event entity. A successful HTTP response alone does not confirm delivery.
 4. Turn on both session switches for the Therapy sensor and AirSense connection changes for Connected. For nightly sensors select the fields and enable **Send after each save**. Live measurements require **Live readings** in AirSense and **Live AirSense readings** in the destination.
 
-Give each phone a separate entry. Requests are local POSTs only. Keep the URL secret, including from screenshots and logs. Anyone able to reach it on your network can send events. Prefer HTTPS. To rotate the URL, remove the entry and set up a new one. This does not erase Home Assistant recorder history or backups.
+To see the code again, open **Settings → Devices & services → OpenSnooze**, select the gear next to your phone, and choose **Show pairing code**. Home Assistant displays the current local address and generates the QR code in your browser. Viewing it leaves the existing pairing and sensors unchanged.
+
+Give each phone a separate entry. Requests are local POSTs only. Keep the address and QR code private, including in screenshots and logs. Anyone able to reach the address on your network can send events. Prefer HTTPS. To rotate the URL, remove the entry and set up a new one. This does not erase Home Assistant recorder history or backups.
 
 ## Automations
 

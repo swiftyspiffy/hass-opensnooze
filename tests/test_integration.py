@@ -13,6 +13,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.aiohttp import MockRequest
 
 
+def pairing_address(form):
+    """The visible address and the QR code must describe the same destination."""
+    assert form["step_id"] == "pair"
+    address = form["description_placeholders"]["address"]
+    assert form["data_schema"].schema["qr_code"].config["data"] == address
+    return address
+
+
 @pytest.mark.asyncio
 async def test_local_webhook(tmp_path):
     shutil.copytree(
@@ -39,11 +47,29 @@ async def test_local_webhook(tmp_path):
         flow = hass.config_entries.flow
         start = await flow.async_init("opensnooze", context={"source": "user"})
         pair = await flow.async_configure(start["flow_id"], {"name": "Bedside"})
-        assert "/api/webhook/" in pair["description_placeholders"]["address"]
+        address = pairing_address(pair)
         entry = (await flow.async_configure(pair["flow_id"], {}))["result"]
         await hass.async_block_till_done()
         assert entry.state.value == "loaded"
         hook = entry.data["webhook_id"]
+        assert address == "http://homeassistant.local:8123/api/webhook/" + hook
+        receiver = entry.runtime_data
+        options = hass.config_entries.options
+        menu = await options.async_init(entry.entry_id)
+        assert menu["type"] == "menu"
+        assert menu["menu_options"] == ["pair"]
+        assert hook not in str(menu)
+        reveal = await options.async_configure(
+            menu["flow_id"], {"next_step_id": "pair"}
+        )
+        assert pairing_address(reveal) == address
+        result = await options.async_configure(
+            reveal["flow_id"], {"qr_code": "ignored"}
+        )
+        assert result["type"] == "create_entry"
+        assert entry.options == {}
+        assert entry.data == {"webhook_id": hook}
+        assert entry.runtime_data is receiver
         assert hook not in str(hass.states.async_all())
 
         async def send(kind, remote="192.168.1.2", method="POST", **fields):

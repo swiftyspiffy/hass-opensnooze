@@ -4,13 +4,40 @@
       "user": {
         "title": "Connect OpenSnooze",
         "description": "Use a separate connection for each phone. No direct Bluetooth access is needed.",
-        "data": { "name": "Device name" }
+        "data": {
+          "name": "Device name"
+        }
       },
       "pair": {
-        "title": "Copy your private address",
-        "description": "Copy this local URL. Anyone on your network with it can send events. Check that the host matches your Home Assistant address.\n\n`{address}`\n\nFinish setup here first. Then open OpenSnooze → Library → Smart home → Home Assistant. Paste the address, save, and send a test. Choose the data to share."
+        "title": "OpenSnooze pairing code",
+        "description": "Scan with your iPhone camera and choose **Copy Link**, or copy the address below.\n\n`{address}`\n\nPaste it in **OpenSnooze → Library → Smart home → Home Assistant**. Finish setup here before sending a test. Keep this code private.",
+        "data": {
+          "qr_code": "Pairing QR code"
+        },
+        "submit": "Finish setup"
       }
     },
-    "error": { "required": "Enter a name." }
+    "error": {
+      "required": "Enter a name."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Connect your phone",
+        "description": "View the address and QR code for this connection. Keep them private. Anyone on your network with the address can send updates.",
+        "menu_options": {
+          "pair": "Show pairing code"
+        }
+      },
+      "pair": {
+        "title": "OpenSnooze pairing code",
+        "description": "Scan with your iPhone camera and choose **Copy Link**, or copy the address below.\n\n`{address}`\n\nPaste it in **OpenSnooze → Library → Smart home → Home Assistant**.",
+        "data": {
+          "qr_code": "Pairing QR code"
+        },
+        "submit": "Done"
+      }
+    }
   }
 }
