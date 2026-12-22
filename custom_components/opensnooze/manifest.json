@@ -1,0 +1,11 @@
+{
+  "domain": "opensnooze",
+  "name": "OpenSnooze",
+  "codeowners": ["@swiftyspiffy"],
+  "config_flow": true,
+  "dependencies": ["webhook"],
+  "documentation": "https://github.com/swiftyspiffy/hass-opensnooze",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "version": "0.1.0"
+}

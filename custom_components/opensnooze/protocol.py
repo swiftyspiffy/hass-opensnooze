@@ -1,0 +1,92 @@
+"""OpenSnooze v1. No arbitrary payloads are passed to the event bus or recorder."""
+
+import math
+from datetime import date, datetime, timedelta
+from uuid import UUID
+
+NIGHT = {
+    "usage_minutes": ("Usage", "min"),
+    "ahi": ("AHI", "events/h"),
+    "leak_l_min": ("Leak", "L/min"),
+    "total_leak_l_min": ("Total leak", "L/min"),
+    "score": ("Score", None),
+    "mask_count": ("Mask on/off", None),
+}
+LIVE = {
+    "pressure_cm_h2o": ("Mask pressure", "cmH₂O"),
+    "live_leak_l_min": ("Current leak", "L/min"),
+    "respiratory_rate": ("Respiratory rate", "breaths/min"),
+    "tidal_volume_ml": ("Tidal volume", "mL"),
+    "minute_ventilation_l_min": ("Minute ventilation", "L/min"),
+}
+KINDS = (
+    "test",
+    "night_saved",
+    "session_started",
+    "session_ended",
+    "connection",
+    "live",
+)
+
+
+def parse(data: dict, now: datetime) -> tuple[str, dict, str]:
+    """Validate and normalize one message before changing state."""
+    if (
+        not isinstance(data, dict)
+        or type(data.get("version")) is not int
+        or data["version"] != 1
+    ):
+        raise ValueError("version")
+    kind = data["event_type"]
+    if kind not in KINDS:
+        raise ValueError("event_type")
+    instant = datetime.fromisoformat(data["time"])
+    if not instant.tzinfo or instant - now > timedelta(minutes=2):
+        raise ValueError("time")
+    if kind != "night_saved" and now - instant > timedelta(seconds=120):
+        raise ValueError("stale")
+    ident = (
+        str(UUID(data["event_id"]))
+        if "event_id" in data
+        else f"{kind}/{instant.isoformat()}"
+    )
+    values = {}
+    if kind == "night_saved":
+        values["date"] = date.fromisoformat(data["date"]).isoformat()
+        if type(data["partial"]) is not bool:
+            raise ValueError("partial")
+        values["partial"] = data["partial"]
+        if "leak_l_min" in data and "total_leak_l_min" in data:
+            raise ValueError("leak")
+    if kind in ("night_saved", "live"):
+        fields = NIGHT if kind == "night_saved" else LIVE
+        if not fields.keys() & data.keys():
+            raise ValueError("no readings")
+        for key in fields.keys() & data.keys():
+            value = data[key]
+            if (
+                type(value) not in (int, float)
+                or not math.isfinite(value)
+                or not 0 <= value < 1e6
+            ):
+                raise ValueError(key)
+            if (
+                key in ("score", "usage_minutes", "mask_count")
+                and type(value) is not int
+            ):
+                raise ValueError(key)
+            if (
+                key == "score"
+                and value > 100
+                or key == "usage_minutes"
+                and value > 1500
+            ):
+                raise ValueError(key)
+            values[key] = value
+    if kind == "connection":
+        if type(data["connected"]) is not bool:
+            raise ValueError("connected")
+        values["connected"] = data["connected"]
+    if kind.startswith("session_"):
+        values["therapy"] = kind == "session_started"
+    return kind, values, ident

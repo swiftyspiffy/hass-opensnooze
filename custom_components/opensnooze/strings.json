@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect OpenSnooze",
+        "description": "Use a separate connection for each phone. No direct Bluetooth access is needed.",
+        "data": { "name": "Device name" }
+      },
+      "pair": {
+        "title": "Copy your private address",
+        "description": "Copy this local URL. Anyone on your network with it can send events. Check that the host matches your Home Assistant address.\n\n`{address}`\n\nFinish setup here first. Then open OpenSnooze → Library → Smart home → Home Assistant. Paste the address, save, and send a test. Choose the data to share."
+      }
+    },
+    "error": { "required": "Enter a name." }
+  }
+}
