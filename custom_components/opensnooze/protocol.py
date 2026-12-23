@@ -5,6 +5,8 @@ import re
 from datetime import date, datetime, timedelta
 from uuid import UUID
 
+from .history import parse_history
+
 MACHINE_TYPES = {
     "airsense_11": "AirSense 11",
     "airmini": "AirMini",
@@ -66,7 +68,7 @@ def parse(data: dict, now: datetime) -> tuple[str, dict, str, datetime]:
     ):
         raise ValueError("version")
     kind = data["event_type"]
-    if kind not in KINDS:
+    if kind not in KINDS and kind != "session_history":
         raise ValueError("event_type")
     instant = datetime.fromisoformat(data["time"])
     if not instant.tzinfo or instant - now > timedelta(minutes=2):
@@ -78,6 +80,10 @@ def parse(data: dict, now: datetime) -> tuple[str, dict, str, datetime]:
         if "event_id" in data
         else f"{kind}/{instant.isoformat()}"
     )
+    if kind == "session_history":
+        return kind, parse_history(data, now), ident, instant
+    if "replay_live" in data or data.get("historical"):
+        raise ValueError("history")
     values = {}
     if kind == "night_saved":
         values["date"] = date.fromisoformat(data["date"]).isoformat()

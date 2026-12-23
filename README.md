@@ -16,6 +16,9 @@
 
 [OpenSnooze](https://opensnooze.app/) sends CPAP updates from your iPhone or iPad to Home Assistant over your home network, Tailscale or Home Assistant Link. You can run routines using just session starts and stops, without sharing any readings.
 
+> [!IMPORTANT]
+> **Using Tailscale?** Your phone can open Home Assistant while its OpenSnooze updates are still blocked, even on home Wi-Fi. After pairing, open **Settings → Devices & services → OpenSnooze → ⚙️ next to your device → Allow Tailscale devices**. Choose **Pair with a connection check** to approve your iPhone or iPad without looking up its IP address. [See the steps and alternatives for older apps](#using-tailscale).
+
 - **At bedtime**, dim the bedroom lights or start a white noise machine when therapy starts.
 - **In the morning**, open the shades when therapy ends, but only after 6 AM.
 - **On your dashboard**, show live AirSense pressure and leak, or check last night’s usage, AHI and score.
@@ -102,6 +105,18 @@ Tests can trigger real automations. Other test events can also replace readings 
 </p>
 <!-- ha-marketplace:exclude-end -->
 
+## Recover a missed night
+
+Requires integration **0.4.0** and an app build with **Replay previous night**. Your existing pairing works.
+
+1. In OpenSnooze, go to **Settings → Smart home**, open your Home Assistant destination and choose **Replay previous night**.
+2. Pick the machine and night. Review the start and end times. Leave **Run live routines now** off and tap **Save to calendar**.
+3. In Home Assistant, open **Calendar** and select your device’s **Therapy history**. Each recorded interval appears on its original date. Sending the same intervals again updates the calendar. It leaves sensor history, latest readings and routines alone.
+
+**To run your routines now**, open the gear next to your device in Home Assistant and enable **Allow live replay**. In OpenSnooze, enable **Session started** and **Session ended** for this destination and allow both for the selected machine. Choose the night again, turn on **Run live routines now** and confirm. You can turn permission off again afterward.
+
+**Real lights, shades and other devices may move immediately.** Home Assistant receives one start followed about a second later by one end, even if you took a break. Current time checks, delays and other automation conditions still apply. Check **Traces** to see what ran. Replay is blocked during detected therapy and a previously replayed session can’t run again while retained. The calendar keeps the original times. Home Assistant records the new actions at the time you requested them.
+
 ## Try a bedtime routine
 
 To dim a bedside lamp without sharing readings, clear any selections under **Nightly results** on your saved destination. Under **Live events**, turn on **Session started** and **Session ended**.
@@ -147,7 +162,7 @@ mode: single
 
 ## Choose what to share
 
-Each phone and each identified machine has 17 entities. Available readings depend on the machine and data source.
+Each phone and each identified machine has 17 sensor and event entities. Each phone also has a read-only **Therapy history** calendar for recovered sessions. Available readings depend on the machine and data source.
 
 | In OpenSnooze | In Home Assistant |
 | --- | --- |

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- **Using Tailscale?** Approve each iPhone or iPad in **Settings → Devices & services → OpenSnooze → gear → Allow Tailscale devices**. [Pair with a connection check](https://github.com/swiftyspiffy/hass-opensnooze#using-tailscale) without looking up an IP address.
+- Recover past sessions in the **Therapy history** calendar with an app build that supports **Replay previous night**. Existing pairings, approvals and entity IDs stay in place.
+- Optional live replay can run real bedtime and morning routines now. It starts off and requires a separate choice in the app. Repeated requests and active therapy are guarded against.
+
 ## 0.3.0
 
 - Keep your existing local pairing, entities and automations. Both remote options start off.

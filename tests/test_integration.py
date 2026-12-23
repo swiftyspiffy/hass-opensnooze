@@ -14,7 +14,7 @@ import yaml
 from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
 from homeassistant.components import persistent_notification, webhook
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
@@ -81,7 +81,7 @@ async def post(
     kind,
     remote="192.168.1.2",
     method="POST",
-    source="test",
+    request_source="test",
     hook=None,
     **fields,
 ):
@@ -93,7 +93,7 @@ async def post(
     }
     request = MockRequest(
         json.dumps(data).encode(),
-        source,
+        request_source,
         method=method,
         remote=remote,
         headers={"Content-Type": "application/json"},
@@ -193,7 +193,7 @@ async def test_local_webhook(hass, tmp_path):
     options = hass.config_entries.options
     menu = await options.async_init(entry.entry_id)
     assert menu["type"] == "menu"
-    assert menu["menu_options"] == ["pair", "tailscale"]
+    assert menu["menu_options"] == ["pair", "tailscale", "replay"]
     assert hook not in str(menu)
     reveal = await options.async_configure(menu["flow_id"], {"next_step_id": "pair"})
     assert pairing_address(reveal) == address
@@ -508,7 +508,9 @@ async def test_same_night_and_retries_are_independent(hass):
     for name, device in registered.items():
         if name != "Bedside":
             assert device.via_device_id == phone_id
-        assert sum(e.device_id == device.id for e in entities) == 17
+        assert sum(e.device_id == device.id for e in entities) == (
+            18 if name == "Bedside" else 17
+        )
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert {n: d.id for n, d in devices(hass, entry).items()} == {
@@ -816,10 +818,11 @@ async def test_cloud_has_separate_relay_only_credential_and_revocation(
         assert (
             await send(hass, entry, "session_started", hook=hook, remote=remote) == 200
         )
-    assert await send(hass, entry, "test", remote=None, source="cloud") == 200
+    assert await send(hass, entry, "test", remote=None, request_source="cloud") == 200
     assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
     assert (
-        await send(hass, entry, "test", hook=hook, remote=None, source="cloud") == 204
+        await send(hass, entry, "test", hook=hook, remote=None, request_source="cloud")
+        == 204
     )
     assert await send(hass, entry, "test") == 204
     api.async_delete_cloudhook.side_effect = TimeoutError
@@ -828,7 +831,176 @@ async def test_cloud_has_separate_relay_only_credential_and_revocation(
     await hass.async_block_till_done()
     api.async_delete_cloudhook.assert_awaited_once_with(hass, hook)
     assert (
-        await send(hass, entry, "test", hook=hook, remote=None, source="cloud") == 200
+        await send(hass, entry, "test", hook=hook, remote=None, request_source="cloud")
+        == 200
     )
     assert not entry.options and entry.data["webhook_id"] == local
     assert await send(hass, entry, "test") == 204
+
+
+def history_request(**fields):
+    return {
+        "event_id": str(uuid4()),
+        "historical": True,
+        "replay_live": False,
+        "source": "machine",
+        "sessions": [
+            {"start": "2025-03-01T23:00:00-08:00", "end": "2025-03-02T02:00:00-08:00"},
+            {"start": "2025-03-02T02:10:00-08:00", "end": "2025-03-02T06:30:00-08:00"},
+        ],
+        **fields,
+    }
+
+
+async def set_replay(hass, entry, enabled):
+    form = await options_form(hass, entry, "replay")
+    await hass.config_entries.options.async_configure(
+        form["flow_id"], {"enabled": enabled}
+    )
+    await hass.async_block_till_done()
+
+
+@pytest.mark.asyncio
+async def test_history_is_quiet_and_live_replay_is_one_pair(hass):
+    entry = await add_phone(hass)
+    state = hass.states.get
+    assert await send(hass, entry, "connection", connected=True) == 204
+    update = state("event.bedside_update")
+    payload = history_request()
+    assert await send(hass, entry, "session_history", **payload) == 204
+    assert await send(hass, entry, "session_history", **history_request()) == 204
+    assert state("binary_sensor.bedside_therapy").state == "unknown"
+    assert state("event.bedside_update") == update
+    live = history_request(replay_live=True)
+    assert await send(hass, entry, "session_history", **live) == 403
+    assert state("event.bedside_update") == update
+    await set_replay(hass, entry, True)
+    calendar = "calendar.bedside_therapy_history"
+    events = await hass.services.async_call(
+        "calendar",
+        "get_events",
+        {
+            "entity_id": calendar,
+            "start_date_time": "2025-03-02T07:30:00+00:00",
+            "end_date_time": "2025-03-02T10:10:00+00:00",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert len(events[calendar]["events"]) == 1
+    assert events[calendar]["events"][0]["start"] == "2025-03-02T07:00:00+00:00"
+    assert await send(hass, entry, "session_started") == 204
+    assert await send(hass, entry, "session_history", **live) == 409
+    assert state("binary_sensor.bedside_therapy").state == "on"
+    assert await send(hass, entry, "session_ended") == 204
+    transitions = []
+
+    def track(event):
+        current = event.data["new_state"]
+        if current and event.data["entity_id"] in (
+            "binary_sensor.bedside_therapy",
+            "event.bedside_update",
+        ):
+            transitions.append(
+                (
+                    current.attributes.get("event_type", current.state),
+                    current.attributes.get("original_time"),
+                )
+            )
+
+    unsubscribe = hass.bus.async_listen("state_changed", callback(track))
+    assert await send(hass, entry, "session_history", **live) == 204
+    assert await send(hass, entry, "session_history", **live) == 208
+    unsubscribe()
+    for start, stop in (("on", "off"), ("session_started", "session_ended")):
+        assert [(s, t) for s, t in transitions if s in (start, stop)] == [
+            (start, "2025-03-02T07:00:00+00:00"),
+            (stop, "2025-03-02T14:30:00+00:00"),
+        ]
+    assert state("event.bedside_update").attributes["replayed"] is True
+    assert state("binary_sensor.bedside_connected").state == "on"
+    assert await send(hass, entry, "session_history", **history_request()) == 204
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (
+        await send(hass, entry, "session_history", **history_request(replay_live=True))
+        == 208
+    )
+    assert await send(hass, entry, "session_started") == 204
+    assert "replayed" not in state("event.bedside_update").attributes
+    await set_replay(hass, entry, False)
+    assert await send(hass, entry, "session_history", **live) == 403
+
+
+@pytest.mark.asyncio
+async def test_recovery_replaced_by_machine_and_no_replay_on_failed_save(
+    hass, monkeypatch
+):
+    entry = await add_phone(hass)
+    await set_replay(hass, entry, True)
+    recovery = history_request(source="delivery_log", replay_live=True)
+    receiver = entry.runtime_data
+    with monkeypatch.context() as patch:
+        patch.setattr(receiver, "save", AsyncMock(side_effect=OSError))
+        assert await send(hass, entry, "session_history", **recovery) == 503
+        assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+        assert "history" not in receiver.phone.state
+    assert await send(hass, entry, "session_history", **recovery) == 204
+    machine = history_request(machine_id=str(uuid4()), machine_type="airsense_11")
+    machine["sessions"][0]["start"] = "2025-03-01T23:00:24-08:00"
+    assert await send(hass, entry, "session_history", **machine) == 204
+    history = receiver.phone.state["history"]
+    assert len(history) == 2 and all(row["source"] == "machine" for row in history)
+    assert (
+        await send(hass, entry, "session_history", **{**machine, "replay_live": True})
+        == 208
+    )
+
+
+@pytest.mark.asyncio
+async def test_history_rejects_malformed_or_stale(hass):
+    entry = await add_phone(hass)
+    for bad in (
+        {"simulated": True},
+        {"historical": False},
+        {"replay_live": 1},
+        {"sessions": []},
+        {"sessions": history_request()["sessions"] * 2},
+        {"time": "2025-03-01T00:00:00Z"},
+        {"sessions": [{"start": "2025-03-01", "end": "2025-03-02"}]},
+        {
+            "sessions": [
+                {"start": "2025-03-01T00:00:00Z", "end": "2100-03-01T00:00:00Z"}
+            ]
+        },
+    ):
+        assert (
+            await send(hass, entry, "session_history", **history_request(**bad)) == 400
+        )
+    assert await send(hass, entry, "session_ended", historical=True) == 400
+    assert "history" not in entry.runtime_data.phone.state
+
+
+@pytest.mark.asyncio
+async def test_tagged_replay_concurrent_delivery_and_real_events(hass):
+    entry = await add_phone(hass)
+    await set_replay(hass, entry, True)
+    machine = {"machine_id": str(uuid4()), "machine_type": "airsense_11"}
+    payload = history_request(**machine, replay_live=True)
+    results = await asyncio.gather(
+        *(send(hass, entry, "session_history", **payload) for _ in range(2))
+    )
+    assert sorted(results) == [204, 208]
+    for prefix in ("bedside", "bedside_airsense_11"):
+        assert (
+            hass.states.get(f"event.{prefix}_update").attributes["event_type"]
+            == "session_ended"
+        )
+        assert hass.states.get(f"binary_sensor.{prefix}_therapy").state == "off"
+    assert await send(hass, entry, "session_started", **machine) == 204
+    assert hass.states.get("binary_sensor.bedside_airsense_11_therapy").state == "on"
+    assert "replayed" not in hass.states.get("binary_sensor.bedside_therapy").attributes
+    assert (
+        await send(hass, entry, "session_history", **history_request(**machine)) == 204
+    )
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "on"

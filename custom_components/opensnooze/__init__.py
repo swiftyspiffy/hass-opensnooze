@@ -27,13 +27,14 @@ from .access import (
     retire_cloud_hook,
 )
 from .device import Device
+from .history import ALLOW_REPLAY, merge_history
 from .protocol import parse, parse_machine
 
 DOMAIN = "opensnooze"
 MAX_BODY_BYTES = 4096
 MAX_MACHINES = 32
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT, Platform.CALENDAR]
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -220,6 +221,10 @@ class Receiver:
         self, machine_id, machine_type, kind, values, ident, instant, now
     ):
         """Apply a validated message under the receiver lock."""
+        if self.closed:
+            return 503
+        if kind == "session_history":
+            return await self.receive_history(machine_id, machine_type, values, ident)
         machine = self.machines.get(machine_id)
         discovered = machine_id is not None and machine is None
         if discovered:
@@ -259,6 +264,68 @@ class Receiver:
                     await add_machine(machine)
         for device, state in changes.items():
             device.apply(kind, values, state)
+        return 204
+
+    async def receive_history(self, machine_id, machine_type, values, ident):
+        """Import past intervals without touching live entities unless explicitly requested."""
+        machine = self.machines.get(machine_id)
+        if machine and machine.machine_type != machine_type:
+            return 409
+        live = values["live"]
+        if live:
+            if not self.entry.options.get(ALLOW_REPLAY):
+                return 403
+            if any(
+                d.state.get("therapy") or d.live
+                for d in (self.phone, *self.machines.values())
+            ):
+                return 409
+            if machine_id and not machine:
+                if len(self.machines) >= MAX_MACHINES:
+                    return 409
+                machine = self.new_machine(machine_id, machine_type)
+        history = merge_history(
+            self.phone.state.get("history", []), values, machine_id, ident
+        )
+        if history is None:
+            return 208
+        state = {**self.phone.state, "history": history}
+        machines = self.machines
+        if machine and machine_id not in machines:
+            machines = {**machines, machine_id: machine}
+        # Persist the replay reservation before any real automation can run.
+        try:
+            await self.save(machines, {self.phone: state})
+        except (HomeAssistantError, OSError):
+            return 503
+        self.phone.state = state
+        self.phone.notify("session_history")
+        if not live:
+            return 204
+        if machines is not self.machines:
+            self.machines = machines
+            for add_machine in self.platforms:
+                await add_machine(machine)
+        targets = [self.phone, machine] if machine else [self.phone]
+        intervals = values["intervals"]
+
+        def emit(started, original):
+            for device in targets:
+                device.replay = {
+                    "replayed": True,
+                    "original_time": original.isoformat(),
+                    "source": values["source"],
+                    "started": started,
+                }
+                # Never persist an artificial start or advance the real delivery clock.
+                device.expire("replay", 16 * 3600)
+                device.notify("session_started" if started else "session_ended")
+
+        try:
+            emit(True, intervals[0][0])
+            await asyncio.sleep(1)
+        finally:
+            emit(False, intervals[-1][1])
         return 204
 
 

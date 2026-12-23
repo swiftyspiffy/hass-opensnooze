@@ -33,6 +33,12 @@ Treat HTTP 204 as an acknowledgement. Home Assistant may return HTTP 200 for an 
 
 Default pairings use Home Assistant’s local-only webhook registration. During discovery or after approving a Tailscale device, the receiver checks Home Assistant’s resolved client address. An explicit simulated `test` from a candidate during discovery receives HTTP 202 and a six-digit `X-OpenSnooze-Pairing-Code` header. Only show this in the check UI. Never log the code or treat the challenge as delivery. Other messages from unapproved devices must not update state. The cloud receiver uses its own ID and accepts only Home Assistant’s cloud relay.
 
+## Completed sessions
+
+Use a fresh v1 envelope with `event_type` set to `session_history`, a UUID `event_id`, current `time`, `historical: true`, an explicit boolean `replay_live` and `source` set to `machine` or `delivery_log`. The `sessions` array contains 1–32 ordered, non-overlapping objects with timezone-aware ISO 8601 `start` and `end` times in the past, spanning at most 36 hours. Use the same optional machine fields as ordinary events. Send no readings. The 4 KiB request limit still applies.
+
+Calendar-only requests emit no session events. Live requests reserve the intervals before emitting a single start and end with `replayed: true`, `original_time` and `source`. Treat 204 as accepted, 208 as already reserved (check traces), 403 as disabled and 409 as active therapy or a machine conflict. Never automatically retry an ambiguous live request.
+
 ## Local checks
 
 Use Python 3.14 from the repository root. These tests create temporary Home Assistant instances and use synthetic data. You need no phone, machine, live instance, or credentials.

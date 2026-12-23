@@ -27,8 +27,14 @@ class Flag(OpenSnoozeEntity, BinarySensorEntity):
             self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     @property
+    def extra_state_attributes(self):
+        return self.device.replay if self.key == "therapy" else None
+
+    @property
     def is_on(self):
         state = self.device.state
+        if self.key == "therapy" and self.device.replay:
+            return self.device.replay["started"]
         if self.key == "partial":
             return state.get("night", {}).get("partial")
         return state.get(self.key)

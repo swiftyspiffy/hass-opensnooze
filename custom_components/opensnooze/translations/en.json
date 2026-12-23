@@ -25,12 +25,13 @@
     "step": {
       "init": {
         "title": "Connect your iPhone or iPad",
-        "description": "Home network access is always on. Choose how this device can also reach Home Assistant.",
+        "description": "Manage connection methods and replay permissions for this pairing.",
         "menu_options": {
           "pair": "Show pairing code",
           "tailscale": "Allow Tailscale devices",
           "cloud": "Home Assistant Cloud (Link)",
-          "cloud_pair": "Show cloud pairing code"
+          "cloud_pair": "Show cloud pairing code",
+          "replay": "Allow live replay"
         }
       },
       "tailscale": {
@@ -100,6 +101,14 @@
           "qr_code": "Cloud pairing QR code"
         },
         "submit": "Done"
+      },
+      "replay": {
+        "title": "Allow live replay",
+        "description": "Saving past sessions to the Therapy history calendar works with this off. Turn it on to let this pairing run real bedtime and wake-up routines when you also choose live replay in OpenSnooze. Lights, shades and other devices can move immediately. Your usual automation conditions still apply.",
+        "data": {
+          "enabled": "Allow live replay"
+        },
+        "submit": "Save"
       }
     },
     "error": {

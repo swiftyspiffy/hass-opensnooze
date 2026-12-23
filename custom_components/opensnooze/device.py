@@ -37,6 +37,7 @@ class Device:
             via_device_id=via,
         )
         self.state = {}
+        self.replay = None
         self.live = {}
         self.listeners = set()
         self._cancel = {}
@@ -56,6 +57,8 @@ class Device:
             self._cancel.pop(key, None)
             if key == "live":
                 self.live = {}
+            elif key == "replay":
+                self.replay = None
             else:
                 self.state.pop(key, None)
             self.notify()
@@ -121,6 +124,8 @@ class Device:
             self.notify()
             return
         self.state = state
+        if "therapy" in values:
+            self.replay = None
         for key in ("therapy", "connected"):
             if key in values:
                 self.expire(key, 16 * 3600)

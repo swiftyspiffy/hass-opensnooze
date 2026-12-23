@@ -20,6 +20,7 @@ from .access import (
     known_devices,
     retire_cloud_hook,
 )
+from .history import ALLOW_REPLAY
 
 
 def _pairing_form(hass, hook):
@@ -100,7 +101,7 @@ class OpenSnoozeOptionsFlow(config_entries.OptionsFlowWithReload):
         return self.async_create_entry(title="", data=options)
 
     async def async_step_init(self, user_input=None):
-        choices = ["pair", "tailscale"]
+        choices = ["pair", "tailscale", "replay"]
         active = cloud_api(self.hass)
         enabled = self.config_entry.options.get(CLOUD_HOOK)
         if active or enabled:
@@ -108,6 +109,26 @@ class OpenSnoozeOptionsFlow(config_entries.OptionsFlowWithReload):
         if active and enabled:
             choices.append("cloud_pair")
         return self.async_show_menu(step_id="init", menu_options=choices)
+
+    async def async_step_replay(self, user_input=None):
+        options = dict(self.config_entry.options)
+        if user_input is not None:
+            if user_input["enabled"]:
+                options[ALLOW_REPLAY] = True
+            else:
+                options.pop(ALLOW_REPLAY, None)
+            return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id="replay",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(
+                        "enabled", default=options.get(ALLOW_REPLAY, False)
+                    ): bool
+                }
+            ),
+            last_step=True,
+        )
 
     async def async_step_pair(self, user_input=None):
         if user_input is not None:

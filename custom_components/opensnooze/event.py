@@ -23,5 +23,7 @@ class UpdateEvent(OpenSnoozeEntity, EventEntity):
     @callback
     def updated(self, kind):
         if kind in self._attr_event_types:
-            self._trigger_event(kind)
+            self._trigger_event(
+                kind, self.device.replay if kind.startswith("session_") else None
+            )
             self.async_write_ha_state()
