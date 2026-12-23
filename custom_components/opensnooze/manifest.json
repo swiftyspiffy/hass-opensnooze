@@ -1,6 +1,7 @@
 {
   "domain": "opensnooze",
   "name": "OpenSnooze",
+  "after_dependencies": ["cloud", "tailscale"],
   "categories": ["health_wellbeing"],
   "codeowners": ["@swiftyspiffy"],
   "config_flow": true,

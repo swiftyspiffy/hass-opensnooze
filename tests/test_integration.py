@@ -1,9 +1,11 @@
 """Exercise the real config flow, webhook registry, entities, storage and unload."""
 
+import asyncio
 import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -73,7 +75,16 @@ async def add_phone(hass, name="Bedside"):
     return entry
 
 
-async def send(hass, entry, kind, remote="192.168.1.2", method="POST", **fields):
+async def post(
+    hass,
+    entry,
+    kind,
+    remote="192.168.1.2",
+    method="POST",
+    source="test",
+    hook=None,
+    **fields,
+):
     data = {
         "version": 1,
         "event_type": kind,
@@ -82,16 +93,29 @@ async def send(hass, entry, kind, remote="192.168.1.2", method="POST", **fields)
     }
     request = MockRequest(
         json.dumps(data).encode(),
-        "test",
+        source,
         method=method,
         remote=remote,
         headers={"Content-Type": "application/json"},
     )
     response = await webhook.async_handle_webhook(
-        hass, entry.data["webhook_id"], request
+        hass, hook or entry.data["webhook_id"], request
     )
     await hass.async_block_till_done()
-    return response.status
+    return response
+
+
+async def send(*args, **kwargs):
+    return (await post(*args, **kwargs)).status
+
+
+async def options_form(hass, entry, *steps):
+    flow = hass.config_entries.options
+    form = await flow.async_init(entry.entry_id)
+    for step in steps:
+        assert step in form["menu_options"]
+        form = await flow.async_configure(form["flow_id"], {"next_step_id": step})
+    return form
 
 
 @pytest.mark.asyncio
@@ -102,17 +126,8 @@ async def test_tailscale_is_opt_in_per_pairing(hass, monkeypatch):
     phone_ip = "100.101.102.103"
     options = hass.config_entries.options
 
-    async def open_form():
-        menu = await options.async_init(entry.entry_id)
-        form = await options.async_configure(
-            menu["flow_id"], {"next_step_id": "tailscale"}
-        )
-        assert form["step_id"] == "tailscale"
-        assert hook not in str(form)
-        return form
-
     assert await send(hass, entry, "session_started", remote=phone_ip) == 200
-    form = await open_form()
+    form = await options_form(hass, entry, "tailscale", "manual")
     for invalid in (
         "100.0.0.1",
         "100.128.0.0",
@@ -121,18 +136,16 @@ async def test_tailscale_is_opt_in_per_pairing(hass, monkeypatch):
         "8.8.8.8",
         "::1",
     ):
-        result = await options.async_configure(
-            form["flow_id"], {"tailscale_ip": invalid}
-        )
-        assert result["errors"] == {"tailscale_ip": "invalid_tailscale_ip"}
+        result = await options.async_configure(form["flow_id"], {"address": invalid})
+        assert result["errors"] == {"address": "invalid_tailscale_ip"}
         assert not entry.options
 
     result = await options.async_configure(
-        form["flow_id"], {"tailscale_ip": f" {phone_ip} "}
+        form["flow_id"], {"address": f" {phone_ip} "}
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
-    assert entry.options == {"tailscale_ip": phone_ip}
+    assert entry.options == {"tailscale_devices": {phone_ip: "Bedside"}}
     assert entry.data == {"webhook_id": hook}
     assert await send(hass, other, "session_started", remote=phone_ip) == 200
     assert hass.states.get("binary_sensor.travel_therapy").state == "unknown"
@@ -154,9 +167,9 @@ async def test_tailscale_is_opt_in_per_pairing(hass, monkeypatch):
     pair = await options.async_configure(menu["flow_id"], {"next_step_id": "pair"})
     assert pairing_address(pair).endswith("/" + hook)
     await options.async_configure(pair["flow_id"], {})
-    assert entry.options == {"tailscale_ip": phone_ip}
-    form = await open_form()
-    await options.async_configure(form["flow_id"], {})
+    assert entry.options == {"tailscale_devices": {phone_ip: "Bedside"}}
+    form = await options_form(hass, entry, "tailscale", "manage")
+    await options.async_configure(form["flow_id"], {"remove": [phone_ip]})
     await hass.async_block_till_done()
     assert not entry.options
     assert await send(hass, entry, "session_ended", remote=phone_ip) == 200
@@ -676,3 +689,146 @@ async def test_failed_save_can_be_retried_without_ghost_devices(hass, monkeypatc
     assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
     assert await send(hass, entry, "session_started", **tag) == 204
     assert hass.states.get("binary_sensor.bedside_cpap_therapy").state == "on"
+
+
+@pytest.mark.asyncio
+async def test_discovery_requires_check_and_confirmation(hass):
+    entry = await add_phone(hass)
+    flow = hass.config_entries.options
+    phone = "100.101.102.103"
+    tablet = "fd7a:115c:a1e0::4"
+    for remote in [phone, tablet]:
+        assert await send(hass, entry, "test", remote=remote, simulated=True) == 200
+        form = await options_form(hass, entry, "tailscale", "discover")
+        assert await send(hass, entry, "session_started", remote=remote) == 200
+        assert await send(hass, entry, "test", remote=remote) == 200
+        assert await send(hass, entry, "test", remote="8.8.8.8", simulated=True) == 200
+        check = await post(hass, entry, "test", remote=remote, simulated=True)
+        assert check.status == 202
+        code = check.headers["X-OpenSnooze-Pairing-Code"]
+        assert len(code) == 6 and code.isdecimal()
+        assert (
+            await send(hass, entry, "test", remote="100.99.88.77", simulated=True)
+            == 200
+        )
+        wrong = await flow.async_configure(form["flow_id"], {"code": "wrong"})
+        assert wrong["errors"] == {"code": "wrong_code"}
+        assert await send(hass, entry, "session_started", remote=remote) == 200
+        assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+        assert hass.states.get("event.bedside_update").state == "unknown"
+        saved = await flow.async_configure(
+            form["flow_id"], {"code": code, "name": "Test"}
+        )
+        assert saved["type"] == "create_entry"
+        await hass.async_block_till_done()
+    assert set(entry.options["tailscale_devices"]) == {phone, tablet}
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    for remote in [phone, tablet, "::ffff:100.101.102.103"]:
+        assert await send(hass, entry, "test", remote=remote) == 204
+    assert await send(hass, entry, "test", remote="fd7a:115c:a1e0::5") == 200
+    form = await options_form(hass, entry, "tailscale", "manage")
+    await flow.async_configure(form["flow_id"], {"remove": [phone]})
+    await hass.async_block_till_done()
+    assert await send(hass, entry, "test", remote=phone) == 200
+    assert await send(hass, entry, "test", remote=tablet) == 204
+
+
+@pytest.mark.asyncio
+async def test_discovery_cancel_timeout_and_isolation(hass, monkeypatch):
+    entry = await add_phone(hass)
+    other = await add_phone(hass, "Other")
+    flow = hass.config_entries.options
+    remote = "100.96.0.45"
+    form = await options_form(hass, entry, "tailscale", "discover")
+    assert await send(hass, other, "test", remote=remote, simulated=True) == 200
+    flow.async_abort(form["flow_id"])
+    assert entry.runtime_data.window is None
+    assert await send(hass, entry, "test", remote=remote, simulated=True) == 200
+    monkeypatch.setattr("custom_components.opensnooze.access.PAIRING_SECONDS", 0)
+    form = await options_form(hass, entry, "tailscale", "discover")
+    await asyncio.sleep(0.01)
+    assert entry.runtime_data.window is None
+    result = await flow.async_configure(form["flow_id"], {"code": "123456"})
+    assert result["reason"] == "expired"
+    assert not entry.options
+    assert await send(hass, entry, "test") == 204
+
+
+@pytest.mark.asyncio
+async def test_known_tailscale_devices(hass):
+    entry = await add_phone(hass)
+    registry = dr.async_get(hass)
+    device = registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("tailscale", "test-id")},
+        name="Travel iPad",
+    )
+    entity = er.async_get(hass).async_get_or_create(
+        "sensor", "tailscale", "test-id_ip", device_id=device.id, translation_key="ip"
+    )
+    hass.states.async_set(entity.entity_id, "100.101.102.103")
+    form = await options_form(hass, entry, "tailscale", "choose")
+    flow = hass.config_entries.options
+    hass.states.async_set(entity.entity_id, "unavailable")
+    result = await flow.async_configure(form["flow_id"], {"device": "100.101.102.103"})
+    assert result["reason"] == "unavailable"
+    hass.states.async_set(entity.entity_id, "100.101.102.103")
+    form = await options_form(hass, entry, "tailscale", "choose")
+    await flow.async_configure(form["flow_id"], {"device": "100.101.102.103"})
+    await hass.async_block_till_done()
+    assert entry.options["tailscale_devices"] == {"100.101.102.103": "Travel iPad"}
+    assert await send(hass, entry, "test", remote="100.101.102.103") == 204
+
+
+@pytest.mark.asyncio
+async def test_cloud_has_separate_relay_only_credential_and_revocation(
+    hass, monkeypatch
+):
+    entry = await add_phone(hass)
+    local = entry.data["webhook_id"]
+    flow = hass.config_entries.options
+    api = Mock()
+    url = "https://hooks.nabu.casa/synthetic-code"
+    api.async_get_or_create_cloudhook = AsyncMock(return_value=url)
+    api.async_delete_cloudhook = AsyncMock()
+    monkeypatch.setattr(
+        "custom_components.opensnooze.config_flow.cloud_api", lambda hass: api
+    )
+    monkeypatch.setattr(
+        "custom_components.opensnooze.access.cloud_api", lambda hass: api
+    )
+    form = await options_form(hass, entry, "cloud")
+    assert form["data_schema"]({}) == {"enabled": False}
+    await flow.async_configure(form["flow_id"], {"enabled": True})
+    await hass.async_block_till_done()
+    hook = entry.options["cloud_hook"]
+    assert hook != local and url not in str(entry.options)
+    api.async_is_connected.return_value = False
+    form = await options_form(hass, entry, "cloud_pair")
+    assert form["reason"] == "cloud_unavailable"
+    api.async_is_connected.return_value = True
+    form = await options_form(hass, entry, "cloud_pair")
+    assert form["description_placeholders"]["address"] == url
+    assert form["data_schema"].schema["qr_code"].config["data"] == url
+    await flow.async_configure(form["flow_id"], {})
+    api.async_get_or_create_cloudhook.assert_awaited_once_with(hass, hook)
+    for remote in (None, "8.8.8.8", "192.168.1.20"):
+        assert (
+            await send(hass, entry, "session_started", hook=hook, remote=remote) == 200
+        )
+    assert await send(hass, entry, "test", remote=None, source="cloud") == 200
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+    assert (
+        await send(hass, entry, "test", hook=hook, remote=None, source="cloud") == 204
+    )
+    assert await send(hass, entry, "test") == 204
+    api.async_delete_cloudhook.side_effect = TimeoutError
+    form = await options_form(hass, entry, "cloud")
+    await flow.async_configure(form["flow_id"], {"enabled": False})
+    await hass.async_block_till_done()
+    api.async_delete_cloudhook.assert_awaited_once_with(hass, hook)
+    assert (
+        await send(hass, entry, "test", hook=hook, remote=None, source="cloud") == 200
+    )
+    assert not entry.options and entry.data["webhook_id"] == local
+    assert await send(hass, entry, "test") == 204

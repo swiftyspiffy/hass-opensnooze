@@ -3,14 +3,14 @@
     "step": {
       "user": {
         "title": "Connect OpenSnooze",
-        "description": "Connect each phone once. Machines appear automatically when the app shares an update with a machine ID.",
+        "description": "Add your iPhone or iPad once. Machines appear automatically when the app shares an update with a machine ID.",
         "data": {
-          "name": "Phone name"
+          "name": "Device name"
         }
       },
       "pair": {
         "title": "OpenSnooze pairing code",
-        "description": "In **OpenSnooze → Settings → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nCheck the address and save the connection. Finish setup here before sending a test. Keep this code private.",
+        "description": "In **OpenSnooze → Settings → Smart home → Home Assistant**, select **Scan QR code** or paste the address below.\n\n`{address}`\n\nCheck the address and save the connection. Finish setup here before sending a test. Keep this code private. For a Home Assistant Link code, finish setup first and open the gear next to your device.",
         "data": {
           "qr_code": "Pairing QR code"
         },
@@ -24,20 +24,24 @@
   "options": {
     "step": {
       "init": {
-        "title": "Connect your phone",
-        "description": "View the private pairing code or allow this phone to send updates over Tailscale.",
+        "title": "Connect your iPhone or iPad",
+        "description": "Home network access is always on. Choose how this device can also reach Home Assistant.",
         "menu_options": {
           "pair": "Show pairing code",
-          "tailscale": "Allow a phone over Tailscale"
+          "tailscale": "Allow Tailscale devices",
+          "cloud": "Home Assistant Cloud (Link)",
+          "cloud_pair": "Show cloud pairing code"
         }
       },
       "tailscale": {
-        "title": "Allow a phone over Tailscale",
-        "description": "Open Tailscale on your phone and copy this phone’s IPv4 address starting with 100. Enter it below to allow updates from that address as well as your home network. Only use this if Home Assistant sees your phone’s own address.\n\nLeave this field empty and save to return to home network only. Your pairing code stays the same.",
-        "data": {
-          "tailscale_ip": "Phone’s Tailscale IPv4 address"
-        },
-        "submit": "Save"
+        "title": "Allow Tailscale devices",
+        "description": "Approve each iPhone or iPad separately. Only approved Tailscale addresses can send updates to this pairing. Your regular home network still works.",
+        "menu_options": {
+          "discover": "Pair with a connection check",
+          "choose": "Choose a device by name",
+          "manage": "Review or remove approved devices",
+          "manual": "Enter an address manually (advanced)"
+        }
       },
       "pair": {
         "title": "OpenSnooze pairing code",
@@ -46,10 +50,67 @@
           "qr_code": "Pairing QR code"
         },
         "submit": "Done"
+      },
+      "discover": {
+        "title": "Pair with a connection check",
+        "description": "Keep this page open. In OpenSnooze, go to **Settings → Smart home**. Choose your saved Home Assistant connection, then **Test events → Connection check → Send test event**.\n\nEnter the six digits shown on your iPhone or iPad within three minutes. Only approve your own device. If your app can’t show a code, close this page and choose another pairing method.",
+        "data": {
+          "code": "Six-digit code",
+          "name": "Device name"
+        },
+        "submit": "Approve device"
+      },
+      "choose": {
+        "title": "Choose a device by name",
+        "description": "Choose your iPhone or iPad from the Tailscale devices Home Assistant knows about. This approves its current address for this pairing.",
+        "data": {
+          "device": "Device"
+        },
+        "submit": "Approve device"
+      },
+      "manage": {
+        "title": "Approved devices",
+        "description": "Select the devices you want to remove. Removing all of them turns off Tailscale for this pairing.",
+        "data": {
+          "remove": "Remove access for"
+        },
+        "submit": "Remove selected devices"
+      },
+      "manual": {
+        "title": "Enter an address manually",
+        "description": "Open Tailscale on your iPhone or iPad and copy that device’s address. Only use this if Home Assistant sees the device’s own address. Never enter a shared proxy address.",
+        "data": {
+          "address": "Tailscale IP address",
+          "name": "Device name"
+        },
+        "submit": "Approve device"
+      },
+      "cloud": {
+        "title": "Home Assistant Cloud (Link)",
+        "description": "Send updates through Home Assistant Link, even away from home. Anyone with the private cloud address can send updates. After saving, open the gear again and choose **Show cloud pairing code**. Turn this off to stop accepting the cloud address.",
+        "data": {
+          "enabled": "Allow Home Assistant Cloud"
+        },
+        "submit": "Save"
+      },
+      "cloud_pair": {
+        "title": "Cloud pairing code",
+        "description": "In OpenSnooze, open **Settings → Smart home**. Add Home Assistant or edit your existing destination, then scan this code or paste the address.\n\n`{address}`\n\nKeep this code private. Save your connection and send a connection check.",
+        "data": {
+          "qr_code": "Cloud pairing QR code"
+        },
+        "submit": "Done"
       }
     },
     "error": {
-      "invalid_tailscale_ip": "Enter one Tailscale IPv4 address between 100.64.0.0 and 100.127.255.255, or clear the field."
+      "invalid_tailscale_ip": "Enter one Tailscale IPv4 or IPv6 address.",
+      "waiting": "Send a connection check over Tailscale first. Make sure you chose this pairing.",
+      "wrong_code": "The code doesn’t match. Check the six digits on your device."
+    },
+    "abort": {
+      "expired": "Pairing timed out. Start a new connection check to try again.",
+      "unavailable": "This device is no longer available. Reopen settings and try again.",
+      "cloud_unavailable": "Home Assistant Link isn’t available. Check your subscription and connection, then try again."
     }
   }
 }

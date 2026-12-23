@@ -14,7 +14,7 @@
 </p>
 <!-- ha-marketplace:exclude-end -->
 
-[OpenSnooze](https://opensnooze.app/) sends CPAP updates from your iPhone or iPad to Home Assistant over your local network. You can run routines using just session starts and stops, without sharing any readings.
+[OpenSnooze](https://opensnooze.app/) sends CPAP updates from your iPhone or iPad to Home Assistant over your home network, Tailscale or Home Assistant Link. You can run routines using just session starts and stops, without sharing any readings.
 
 - **At bedtime**, dim the bedroom lights or start a white noise machine when therapy starts.
 - **In the morning**, open the shades when therapy ends, but only after 6 AM.
@@ -28,7 +28,7 @@ This read-only integration needs no extra Bluetooth pairing or MQTT broker. It c
 
 - Administrator access to **Home Assistant Core 2026.12.0 or later**.
 - [OpenSnooze](https://opensnooze.app/) on an iPhone or iPad with **Settings → Smart home**.
-- A local **HTTPS** address for Home Assistant that opens on your phone without a certificate warning.
+- A trusted **HTTPS** address for Home Assistant, or an active Home Assistant Link subscription for cloud delivery.
 
 ### Home Assistant Marketplace
 
@@ -57,7 +57,7 @@ To update manually, replace the `opensnooze` folder and restart. Keep the existi
 ## Pair your phone
 
 1. **In Home Assistant**, go to **Settings → Devices & services → Add integration → OpenSnooze** if setup didn’t open automatically.
-2. Enter a **Phone name** and continue. Use a distinct name for each phone. Leave the QR code on screen and **keep the code and address private**.
+2. Enter a **Device name** and continue. Use a distinct name for each iPhone or iPad. For cloud delivery, choose **Finish setup** and [get a cloud pairing code](#using-home-assistant-link) first. Leave the QR code on screen and **keep the code and address private**.
 3. **In OpenSnooze**, open **Settings → Smart home** (or **Help & feedback → Smart home** on the welcome screen). Under **Add a destination**, tap **Home Assistant**.
 4. Tap **Scan QR code** or paste the full HTTPS pairing address. Check that **Send to** shows your Home Assistant host, then tap **Save connection**.
 5. **In Home Assistant**, select **Finish setup**. Automatic sharing starts off.
@@ -66,13 +66,25 @@ To update manually, replace the `opensnooze` folder and restart. Keep the existi
 
 ### Using Tailscale
 
-You can keep your existing HTTPS address and pairing code. Home Assistant can open on your phone over Tailscale while still ignoring local-only webhooks.
+Keep your existing HTTPS address and private pairing code. You can approve several iPhones and iPads for a pairing. Each one must be able to reach your Home Assistant server over Tailscale.
 
-1. In the **Tailscale** app, copy the **IPv4 address of this phone**. It starts with `100.`. Use the phone’s own address, even if the server also runs Tailscale.
-2. In **Home Assistant → Settings → Devices & services → OpenSnooze**, choose the gear next to that phone, then **Allow a phone over Tailscale** (version 0.3.0 or later).
-3. Paste the address, save, and [check the connection](#check-the-connection) from that phone.
+1. In **Home Assistant → Settings → Devices & services → OpenSnooze**, tap the gear next to your device. Choose **Allow Tailscale devices → Pair with a connection check**. Leave that page open.
+2. In **OpenSnooze → Settings → Smart home**, choose your saved connection, then **Test events → Connection check → Send test event**.
+3. Enter the six digits from OpenSnooze into Home Assistant within three minutes. Choose **Approve device**. Then [check the connection](#check-the-connection) again.
 
-Home network access stays on. To remove the extra address, clear the field and save. Use this option only when Home Assistant sees the phone’s own Tailscale address. If you use a proxy, see [network requirements](SECURITY.md#tailscale).
+**No digits?** Older app versions don’t display a code. If you have the [Home Assistant Tailscale integration](https://www.home-assistant.io/integrations/tailscale/), use **Choose a device by name**. Otherwise, use **Enter an address manually (advanced)** and copy your iPhone or iPad’s own IP address from Tailscale. Never enter a shared proxy or server address. See [network requirements](SECURITY.md#tailscale).
+
+To stop access, choose **Review or remove approved devices**. Select the devices to remove and confirm. Repeat pairing if your address changes.
+
+### Using Home Assistant Link
+
+Cloud delivery is optional. It sends your chosen events through Home Assistant Link (formerly Home Assistant Cloud), which requires an active subscription.
+
+1. Finish adding your device in Home Assistant. Open the gear next to it, choose **Home Assistant Cloud (Link)**, turn on **Allow Home Assistant Cloud** and save.
+2. Open the gear again and choose **Show cloud pairing code**. Keep this separate HTTPS address private.
+3. In OpenSnooze, add Home Assistant or edit your saved destination. Scan the cloud code, save, and [check the connection](#check-the-connection). Avoid sending the same events to both addresses for one pairing.
+
+Turn off the cloud option to stop accepting its code. Local and approved Tailscale access continue to work.
 
 ### Check the connection
 

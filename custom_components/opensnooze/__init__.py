@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 from functools import partial
-from ipaddress import IPv4Address, IPv4Network, ip_address
 
 from aiohttp import web
 from homeassistant.components import webhook
@@ -17,29 +16,25 @@ from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import network as network_util
+from homeassistant.util.aiohttp import MockRequest
 
+from .access import (
+    CLOUD_HOOK,
+    DEVICES,
+    PairingWindow,
+    client_address,
+    is_tailscale,
+    retire_cloud_hook,
+)
 from .device import Device
 from .protocol import parse, parse_machine
 
 DOMAIN = "opensnooze"
-CONF_TAILSCALE_IP = "tailscale_ip"
-TAILSCALE_NETWORK = IPv4Network("100.64.0.0/10")
 MAX_BODY_BYTES = 4096
 MAX_MACHINES = 32
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
 _LOGGER = logging.getLogger(__name__)
-
-
-def tailscale_address(value):
-    """Only one explicit IPv4 address can extend the local network check."""
-    if not isinstance(value, str):
-        return None
-    try:
-        address = IPv4Address(value)
-    except ValueError:
-        return None
-    return address if address in TAILSCALE_NETWORK else None
 
 
 def storage(hass, entry):
@@ -54,7 +49,9 @@ class Receiver:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.tailscale_ip = tailscale_address(entry.options.get(CONF_TAILSCALE_IP))
+        self.approved = entry.options.get(DEVICES, {})
+        self.window = None
+        self.closed = False
         self.store = storage(hass, entry)
         self.lock = asyncio.Lock()
         self.phone = Device(hass, entry)
@@ -70,6 +67,9 @@ class Receiver:
 
     @callback
     def close(self):
+        self.closed = True
+        if self.window:
+            self.window.close()
         self.phone.close()
         for machine in self.machines.values():
             machine.close()
@@ -120,19 +120,60 @@ class Receiver:
             via=self.hub_id,
         )
 
+    @callback
+    def register(self):
+        webhook.async_register(
+            self.hass,
+            DOMAIN,
+            self.entry.title,
+            self.entry.data["webhook_id"],
+            self.handle,
+            local_only=not self.approved and self.window is None,
+            allowed_methods={"POST"},
+        )
+
+    @callback
+    def _refresh(self):
+        if not self.closed and not self.approved:
+            webhook.async_unregister(self.hass, self.entry.data["webhook_id"])
+            self.register()
+
+    @callback
+    def discover(self):
+        if self.window:
+            self.window.close()
+
+        @callback
+        def finish():
+            self.window = None
+            self._refresh()
+
+        self.window = PairingWindow(self.hass, finish)
+        self._refresh()
+        return self.window
+
+    async def handle_cloud(self, hass, webhook_id, request):
+        # Only Core's cloud relay sets this source. A direct request, forwarded
+        # header, missing IP or websocket call cannot select the cloud route.
+        if not isinstance(request, MockRequest) or request.mock_source != "cloud":
+            return web.Response(status=200)
+        return await self._process(request)
+
     async def handle(self, hass, webhook_id, request):
-        # Core enforces local_only for default pairings. With a phone exception,
-        # use the client address already resolved by HA's trusted proxy handling.
-        if self.tailscale_ip is not None:
-            if is_cloud_connection(hass) or request.remote is None:
+        # Use only the address resolved by Home Assistant's trusted proxy middleware.
+        remote = client_address(request.remote)
+        if is_cloud_connection(hass) or remote is None:
+            return web.Response(status=200)
+        if is_tailscale(remote):
+            if str(remote) not in self.approved:
+                if self.window:
+                    return await self._process(request, self.window, remote)
                 return web.Response(status=200)
-            try:
-                remote = ip_address(request.remote)
-            except ValueError:
-                return web.Response(status=200)
-            if remote != self.tailscale_ip and not network_util.is_local(remote):
-                # Match Core's response for a blocked or unknown webhook.
-                return web.Response(status=200)
+        elif not network_util.is_local(remote):
+            return web.Response(status=200)
+        return await self._process(request)
+
+    async def _process(self, request, window=None, remote=None):
         if (
             request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
             != "application/json"
@@ -159,6 +200,16 @@ class Receiver:
             RecursionError,
         ):
             return web.Response(status=400)
+        if window is not None:
+            if (
+                kind == "test"
+                and payload.get("simulated") is True
+                and (code := window.propose(remote))
+            ):
+                return web.Response(
+                    status=202, headers={"X-OpenSnooze-Pairing-Code": code}
+                )
+            return web.Response(status=200)
         async with self.lock:
             status = await self.receive(
                 machine_id, machine_type, kind, values, ident, instant, now
@@ -232,17 +283,21 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(receiver.close)
     await receiver.restore()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    hook = entry.data["webhook_id"]
-    webhook.async_register(
-        hass,
-        DOMAIN,
-        entry.title,
-        hook,
-        receiver.handle,
-        local_only=receiver.tailscale_ip is None,
-        allowed_methods={"POST"},
+    receiver.register()
+    entry.async_on_unload(
+        partial(webhook.async_unregister, hass, entry.data["webhook_id"])
     )
-    entry.async_on_unload(partial(webhook.async_unregister, hass, hook))
+    if hook := entry.options.get(CLOUD_HOOK):
+        webhook.async_register(
+            hass,
+            DOMAIN,
+            entry.title + " (Cloud)",
+            hook,
+            receiver.handle_cloud,
+            local_only=False,
+            allowed_methods={"POST"},
+        )
+        entry.async_on_unload(partial(webhook.async_unregister, hass, hook))
     return True
 
 
@@ -251,4 +306,5 @@ async def async_unload_entry(hass, entry):
 
 
 async def async_remove_entry(hass, entry):
+    await retire_cloud_hook(hass, entry.options.get(CLOUD_HOOK))
     await storage(hass, entry).async_remove()

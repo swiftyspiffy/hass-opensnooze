@@ -2,9 +2,10 @@
 
 ## 0.3.0
 
-- Allow updates from one phone’s Tailscale IPv4 address in addition to the home network. This is optional and off by default.
-- Open **Settings → Devices & services → OpenSnooze**, choose the gear next to your phone, then **Allow a phone over Tailscale**. Clear the field to return to local-only access.
-- Keep your existing pairing code, HTTPS address, devices, entities and automations. No phone app update is required.
+- Keep your existing local pairing, entities and automations. Both remote options start off.
+- Approve individual iPhones and iPads over Tailscale with a six-digit connection check. You can also choose a device by name with Home Assistant’s Tailscale integration or enter its address for older app versions. Revoke each device separately.
+- Home Assistant Link subscribers can opt in to a separate HTTPS cloud pairing code. Turn it off without changing local access.
+- Open **Settings → Devices & services → OpenSnooze** and choose the gear next to your device to get started.
 
 ## 0.2.1
 

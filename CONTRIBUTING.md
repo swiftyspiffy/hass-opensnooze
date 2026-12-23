@@ -31,7 +31,7 @@ Omit both fields when the source is ambiguous or combined. Untagged updates, `te
 
 Treat HTTP 204 as an acknowledgement. Home Assistant may return HTTP 200 for an unknown or blocked webhook. Clients should report an unconfirmed delivery without replaying an ambiguous response. Verify receipt using the phone’s Update entity.
 
-Default pairings use Home Assistant’s local-only webhook registration. Setting a Tailscale address moves the check into the receiver before the body is read. Preserve the local address check and limit the exception to the specific phone pairing. Use Home Assistant’s resolved client address.
+Default pairings use Home Assistant’s local-only webhook registration. During discovery or after approving a Tailscale device, the receiver checks Home Assistant’s resolved client address. An explicit simulated `test` from a candidate during discovery receives HTTP 202 and a six-digit `X-OpenSnooze-Pairing-Code` header. Only show this in the check UI. Never log the code or treat the challenge as delivery. Other messages from unapproved devices must not update state. The cloud receiver uses its own ID and accepts only Home Assistant’s cloud relay.
 
 ## Local checks
 

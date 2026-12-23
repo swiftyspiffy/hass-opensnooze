@@ -16,9 +16,13 @@ Each phone gets its own [local Home Assistant webhook](https://www.home-assistan
 
 ### Tailscale
 
-By default, Home Assistant enforces local-only access. A phone pairing can optionally also accept requests from **one IPv4 address** in the Tailscale range. The integration uses the client address resolved by Home Assistant and the same webhook secret. It rejects Home Assistant Cloud requests and ignores missing or invalid client addresses. It does not read forwarding headers or contact Tailscale.
+Home Assistant’s local-only webhook is the default. While pairing or when you have approved devices, OpenSnooze checks the client address resolved by Home Assistant. It continues accepting local addresses and checks Tailscale’s IPv4 and IPv6 ranges separately. Each approved address needs the existing webhook secret. During the three-minute pairing window, only a simulated connection check can propose a new address. The first candidate receives a six-digit code, held in memory until approval, cancellation or expiry. Pending requests cannot change sensors or trigger routines. Approved device names and addresses are saved in integration options.
 
-This range is also used by other networks. An IP address alone cannot verify a device’s identity. Keep the webhook private, use HTTPS, and restrict access to trusted networks. If you use a reverse proxy, configure Home Assistant to trust only the intended proxy and verify that it preserves the actual client address. Never allow a shared proxy address in place of a phone. Clear the setting if you remove or replace the phone.
+Tailscale’s IPv4 range is shared with other networks. An address cannot prove device identity. Use HTTPS and restrict network access. Verify that your trusted reverse proxy preserves the actual client address. Never approve a shared proxy address. Remove addresses when a device changes address or leaves your network.
+
+### Home Assistant Link
+
+The optional cloud URL is a separate credential. Anyone with it can submit events through the relay. Enable this only if you want the selected updates to pass through Nabu Casa. Cloud delivery uses Home Assistant’s own relay handling. Direct requests to the underlying cloud webhook are ignored. Disable the cloud option to retire its receiver, even if the relay is unavailable. Enabling it again creates a separate receiver and requires a new cloud pairing code.
 
 ### If the address leaks
 
