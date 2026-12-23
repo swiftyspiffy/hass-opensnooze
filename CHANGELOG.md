@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0
+
+First public release. Requires Home Assistant Core 2026.12.0 or later. Existing OpenSnooze pairings continue to work.
 
 - Added automatic discovery and removal of individual machines under one paired phone. Each machine has its own 17 entities, retry history, report ordering and expiry timers.
 - Preserved the existing pairing, device and entity IDs. Older apps and test events continue to update the phone. Individual devices appear when the app first supplies a machine ID.
-- Updated the pairing instructions for the app’s Settings screen.
+- Added Marketplace installation steps, iPhone screenshots and examples for bedtime lighting, morning shades and a nightly dashboard.
 
 ## 0.1.2
 
