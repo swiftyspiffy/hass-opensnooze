@@ -39,6 +39,8 @@ This read-only integration needs no extra Bluetooth pairing or MQTT broker. It c
 3. On the OpenSnooze page, select **Install**, review the version and confirm **Install**.
 4. Restart Home Assistant if prompted, then [pair your phone](#pair-your-phone).
 
+**Already installed through Marketplace?** Open **Settings → Updates**, select **OpenSnooze** and install the update. Restart Home Assistant to load the new version. Keep your existing phone entry. You don’t need to pair again.
+
 <details>
 <summary>Manual installation without the Marketplace</summary>
 

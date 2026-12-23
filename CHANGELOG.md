@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+This maintenance release updates the version number to verify Marketplace upgrades from 0.2.0. Integration behavior, phone pairings and entity IDs are unchanged.
+
 ## 0.2.0
 
 First public release. Requires Home Assistant Core 2026.12.0 or later. Existing OpenSnooze pairings continue to work.
