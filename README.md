@@ -1,56 +1,100 @@
-# OpenSnooze for Home Assistant
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <a href="https://opensnooze.app/"><img src="custom_components/opensnooze/brand/icon.png" width="88" height="88" alt="OpenSnooze"></a>
+</p>
 
-See when a CPAP session starts or ends, follow live readings, and display the latest nightly report. [OpenSnooze](https://opensnooze.app/) sends the fields you choose from your iPhone or iPad to Home Assistant over your local network. Your mobile device keeps the connection to the machine. No extra Bluetooth pairing, cloud account, or MQTT broker is required.
+<h1 align="center">OpenSnooze for Home&nbsp;Assistant</h1>
 
-Requires **Home Assistant Core 2026.12.0 or later** and an OpenSnooze app with **Smart home**. This community integration receives updates only. It cannot change machine settings. Use it for convenience routines. A phone can miss or delay updates.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#pair-your-phone">Pair</a> ·
+  <a href="#try-a-bedtime-routine">Automate</a> ·
+  <a href="#build-a-morning-dashboard">Dashboard</a> ·
+  <a href="#troubleshooting">Help</a>
+</p>
+<!-- ha-marketplace:exclude-end -->
+
+[OpenSnooze](https://opensnooze.app/) sends CPAP updates from your iPhone or iPad to Home Assistant over your local network. You can run routines using just session starts and stops, without sharing any readings.
+
+- **At bedtime**, dim the bedroom lights or start a white noise machine when therapy starts.
+- **In the morning**, open the shades when therapy ends, but only after 6 AM.
+- **On your dashboard**, show live AirSense pressure and leak, or check last night’s usage, AHI and score.
+- **With a travel CPAP**, track each machine separately and let only your home machine trigger the lights.
+
+This read-only integration needs no extra Bluetooth pairing or MQTT broker. It can’t change CPAP settings. Phone updates can be delayed or missed, so use them for convenience routines only.
 
 <!-- ha-marketplace:exclude-start -->
 ## Install
 
-[![Open OpenSnooze in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=swiftyspiffy&repository=hass-opensnooze&category=integration)
+- Administrator access to **Home Assistant Core 2026.12.0 or later**.
+- [OpenSnooze](https://opensnooze.app/) on an iPhone or iPad with **Settings → Smart home**.
+- A local **HTTPS** address for Home Assistant that opens on your phone without a certificate warning.
 
-The link opens **Settings → Marketplace** on your instance. If prompted, add `swiftyspiffy/hass-opensnooze` as a custom repository of type **Integration**. Install OpenSnooze and restart Home Assistant.
+### Home Assistant Marketplace
 
-For manual installation, copy the entire [opensnooze folder](custom_components/opensnooze) into your Home Assistant configuration directory under `custom_components/`. Check that `custom_components/opensnooze/manifest.json` exists, then restart Home Assistant. When updating manually, replace the integration folder and restart. Keep the existing device entry to preserve its pairing.
+[![Open OpenSnooze in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=swiftyspiffy&repository=hass-opensnooze&category=integration)
+
+1. Use the button above or open **Settings → Marketplace** and search for **OpenSnooze**.
+2. If it’s missing, select **Add from link** in the [Marketplace](https://www.home-assistant.io/integrations/marketplace/#custom-repositories). Enter `swiftyspiffy/hass-opensnooze` under **GitHub link** and select **Add**. Connect GitHub and choose **Integration** if prompted.
+3. On the OpenSnooze page, select **Install**, review the version and confirm **Install**.
+4. Restart Home Assistant if prompted, then [pair your phone](#pair-your-phone).
+
+<details>
+<summary>Manual installation without the Marketplace</summary>
+
+1. [Download the repository ZIP](https://github.com/swiftyspiffy/hass-opensnooze/archive/refs/heads/main.zip) and extract it.
+2. In your Home Assistant configuration folder (the one containing `configuration.yaml`), create `custom_components` if it doesn’t exist.
+3. Copy the entire [opensnooze folder](custom_components/opensnooze) from the extracted `custom_components` into yours. Check that the resulting path is `custom_components/opensnooze/manifest.json`.
+4. Restart Home Assistant and [pair your phone](#pair-your-phone).
+
+To update manually, replace the `opensnooze` folder and restart. Keep the existing integration entry to preserve your pairing.
+
+</details>
 <!-- ha-marketplace:exclude-end -->
 
-## Connect a phone
+## Pair your phone
 
-1. In Home Assistant, open **Settings → Devices & services → Add integration → OpenSnooze**. Give each phone a distinct name.
-2. In OpenSnooze, go to **Settings → Smart home → Home Assistant**. Select **Scan QR code** or paste the full address from Home Assistant. Verify that the host is yours. The QR code and URL are secret.
-3. Tap **Save connection** in the app and **Finish setup** in Home Assistant. Automatic sharing starts off.
-4. Open the saved destination in the app. Choose **Test events → Connection check → Send test event**. On the OpenSnooze device in Home Assistant, check that **Update** shows a new timestamp with event type `test`. This check sends no readings.
+1. **In Home Assistant**, go to **Settings → Devices & services → Add integration → OpenSnooze** if setup didn’t open automatically.
+2. Enter a **Phone name** and continue. Use a distinct name for each phone. Leave the QR code on screen and **keep the code and address private**.
+3. **In OpenSnooze**, open **Settings → Smart home** (or **Help & feedback → Smart home** on the welcome screen). Under **Add a destination**, tap **Home Assistant**.
+4. Tap **Scan QR code** or paste the full HTTPS pairing address. Check that **Send to** shows your Home Assistant host, then tap **Save connection**.
+5. **In Home Assistant**, select **Finish setup**. Automatic sharing starts off.
 
-**Other test events can overwrite real readings and trigger automations.** Use a separate OpenSnooze entry and destination to try them. Simulated updates affect the phone device only.
+**Does the code use `http://`?** Check the local Home Assistant URL under [Settings → System → Network](https://www.home-assistant.io/docs/configuration/network/). Use a working HTTPS address for the same server with a certificate your phone trusts. Keep the original private `/api/webhook/…` path. Simply changing `http` to `https` won’t enable HTTPS.
 
-## See each machine separately
+### Check the connection
 
-Keep the same pairing for all machines on one phone. When the app sends the first update with a machine ID, a new device appears under **Settings → Devices & services → OpenSnooze**. For example, **OpenSnooze AirSense 11** and **OpenSnooze AirMini** each have their own readings and Update event. Two machines of the same model get separate names, such as **AirMini** and **AirMini 2**. You can rename them in Home Assistant.
+1. In **OpenSnooze → Settings → Smart home**, tap your saved connection under **Your destinations**.
+2. Choose **Test events → Connection check → Send test event**. This sends no readings.
+3. In **Home Assistant → Settings → Devices & services → OpenSnooze**, open the phone device. **Update** should show a new timestamp and event type `test`. **Connected** tracks the AirSense link separately.
 
-- The original phone device keeps its entity IDs. It continues to show the latest accepted values across machines, without summing usage or combining reports. For an automation specific to one machine, select that machine’s entities.
-- Earlier app versions, reports without a machine ID and test events update only the phone. Previous reports stay on the phone because they cannot be attributed to a machine.
-- To forget a machine, stop sharing its updates and delete its device in Home Assistant. A new identified update will add it again. Removing the entire integration entry disconnects the phone and all its machines.
+Tests can trigger real automations. Other test events can also replace readings on the phone device. Use a separate pairing for those, or try **Smart home → Automation simulator** to preview a saved night without sending anything.
 
-## Choose what to share
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <img src="docs/images/smart-home.png" width="288" alt="OpenSnooze Smart home screen with Home Assistant under Add a destination">
+  &nbsp;
+  <img src="docs/images/session-events.png" width="288" alt="Home Assistant destination with Session started and Session ended enabled and all readings turned off">
+</p>
+<!-- ha-marketplace:exclude-end -->
 
-The phone and each machine have 17 entities. Enable the corresponding switches on the saved destination. Available readings vary by machine and source. Sensors show `unknown` until the first matching update.
+## Try a bedtime routine
 
-| In OpenSnooze | In Home Assistant |
-| --- | --- |
-| **Session started** and **Session ended** | **Therapy** turns on at session start and off at session end. Enable both switches. |
-| **AirSense connection changes** | **Connected** tracks the machine connection reported by the app. Disconnecting does not turn Therapy off. |
-| **Live AirSense readings** and **Live readings** in AirSense | Mask pressure (cmH₂O), current leak (L/min), respiratory rate (breaths/min), tidal volume (mL), and minute ventilation (L/min). |
-| Select report fields, then **Review & send latest night** or **Send after each save** | Report date, partial report, usage (minutes), AHI (events/hour), leak or total leak (L/min), score, and mask on/off count. |
+To dim a bedside lamp without sharing readings, clear any selections under **Nightly results** on your saved destination. Under **Live events**, turn on **Session started** and **Session ended**.
 
-**Update** records `test`, `connection`, `session_started`, `session_ended`, and `night_saved`. **Last update** records when Home Assistant accepted one of these events. Live samples change only the live sensors.
+For AirSense 11, enable **Keep connected**. For HMS-CPAP, keep **Watch this session** open. Imported reports alone can’t trigger a session routine.
 
-- Therapy and Connected expire independently after 16 hours without a corresponding update.
-- Live values clear after 100 seconds without a sample, on session end, on disconnect, or on restart.
-- Each accepted night replaces the previous report. Omitted fields clear to `unknown`. A partial report cannot replace a completed one for the same date. Older reports are ignored.
+1. In Home Assistant, go to **Settings → Automations & scenes → Create automation → Create new automation**.
+2. Under **When**, choose **Add trigger → By target** and select the phone’s **Update** entity. Choose [Event received](https://www.home-assistant.io/triggers/event.received/) and set **Event type** to `test`.
+3. Under **Then do**, select **Add action → [Turn on light](https://www.home-assistant.io/actions/light.turn_on/)**. Choose your bedside lamp, set **Brightness** to **10%** and save.
+4. In OpenSnooze, open **Connection check** and tap **Send again**. Once the lamp responds, replace `test` with `session_started` in the automation and save.
 
-## Try an automation
+**For morning shades**, use `session_ended`, add a **Time** condition under **And if** (6 AM to noon, for example) and choose [Open cover](https://www.home-assistant.io/actions/cover.open_cover/) for the bedroom shades.
 
-This example creates a Home Assistant notification when the connection check arrives. In a new automation, choose **Edit in YAML** and replace `event.opensnooze_update` with your device’s Update entity ID. Save it and repeat the connection check.
+<details>
+<summary>YAML example — test with a Home Assistant notification instead</summary>
+
+In a new automation, choose **Edit in YAML**. Replace `event.opensnooze_update` with the phone’s **Update** entity ID. Save and send a **Connection check**.
 
 ```yaml
 alias: OpenSnooze connection check
@@ -69,19 +113,47 @@ actions:
 mode: single
 ```
 
-For a bedtime routine, use `session_started` as the event type. A session can start even when the previous Therapy state was unknown.
+</details>
 
-## Privacy and troubleshooting
+## Build a morning dashboard
 
-- **No update after a test?** Check that setup finished, your phone can reach the local address, and both clocks are correct. A successful HTTP response alone cannot confirm delivery. A connection check updates the event entity, not the machine’s Connected sensor.
-- **Need the code again?** Under **Settings → Devices & services → OpenSnooze**, select the gear next to the phone, then **Show pairing code**. This displays the existing secret. If it was exposed, follow the [rotation steps](https://github.com/swiftyspiffy/hass-opensnooze/blob/main/SECURITY.md).
-- **Missing live readings?** Enable both live switches and keep monitoring active in the app. Live samples are never retried.
-- **Who can see the data?** Anyone who can access the entities, history, or backups may see the readings. Prefer HTTPS on a trusted local network. See [security and data retention](https://github.com/swiftyspiffy/hass-opensnooze/blob/main/SECURITY.md) before sharing diagnostics.
+1. In the saved destination, choose the **Nightly results** to share, such as **Usage time** and **AHI**. Tap **Review & send latest night** and confirm. This requires a saved report. Sample nights stay on your phone.
+2. On a Home Assistant dashboard, add an [Entities card](https://www.home-assistant.io/dashboards/entities/). Choose **Report date**, **Usage**, **AHI** and **Partial report** from the same OpenSnooze device.
+3. To refresh the card automatically, turn on **Send after each save** in OpenSnooze.
 
-[Report a bug](https://github.com/swiftyspiffy/hass-opensnooze/issues/new/choose) using synthetic readings only. For app support, use [OpenSnooze feedback](https://opensnooze.app/feedback).
+## Choose what to share
+
+Each phone and each identified machine has 17 entities. Available readings depend on the machine and data source.
+
+| In OpenSnooze | In Home Assistant |
+| --- | --- |
+| Enable **Session started** and **Session ended**. | **Therapy** turns on at the start and off at the end. |
+| Enable **AirSense connection changes**. | **Connected** tracks the link between the app and the machine. A disconnect leaves **Therapy** unchanged. |
+| Enable **Live AirSense readings** on the destination and **Live readings** in AirSense. | Mask pressure (cmH₂O), current leak (L/min), respiratory rate (breaths/min), tidal volume (mL) and minute ventilation (L/min). |
+| Choose fields under **Nightly results** and send a report. | Report date, partial report, usage (minutes), AHI (events/hour), leak or total leak (L/min), score and mask on/off count. |
+
+**Update** records `test`, `connection`, `session_started`, `session_ended` and `night_saved`. **Last update** shows when Home Assistant accepted the event. Live samples change only the live sensors.
+
+### Keep machines separate
+
+Pair your phone once. The default **All machines** setting updates only the phone device. For separate devices, open **Machines** on the saved destination and enable **Only selected machines**. Choose the machines and events to share, then tap **Save**. Enable the same events on the destination too.
+
+- Each machine appears after its first real, identified update. Two machines of the same model get distinct names, such as **OpenSnooze AirMini** and **OpenSnooze AirMini 2**.
+- The phone keeps its existing entity IDs and shows the latest accepted values across machines. It never adds usage together. Tests and reports without a machine ID update only the phone.
+- For a machine-specific routine, target that machine’s **Update** entity. To remove a machine, stop sharing it and delete its device in Home Assistant. Another identified update will add it again. Removing the phone entry disconnects all its machines.
+
+## Troubleshooting
+
+- **No test event?** Confirm you selected **Finish setup**, check both clocks and verify that the phone can reach the local HTTPS address. Check **Smart home → Automation history** and the phone’s **Update** entity. A successful HTTP response alone doesn’t confirm delivery.
+- **A sensor shows `unknown`?** It needs a matching update. **Therapy** and **Connected** each expire after 16 hours without one. A wake-up filter that suppresses session ends can leave **Therapy** on. Use a time condition in Home Assistant if you need every stop.
+- **Live readings disappeared?** Check both live switches and keep monitoring active. Values clear after 100 seconds without a sample, on session end, on disconnect or on restart. Live samples are never retried.
+- **A report looks incomplete?** Each accepted night replaces the previous report. Omitted fields clear to `unknown`. Home Assistant ignores older nights and won’t replace a completed report with a partial one for the same date.
+- **Need the code again?** Under **Settings → Devices & services → OpenSnooze**, select the gear next to the phone, then **Show pairing code**. This reveals the existing secret. If it leaked, [replace the pairing](https://github.com/swiftyspiffy/hass-opensnooze/blob/main/SECURITY.md#if-the-address-leaks).
+
+Anyone with access to Home Assistant entities, history or backups may see shared readings. Review [security and data retention](https://github.com/swiftyspiffy/hass-opensnooze/blob/main/SECURITY.md) before sharing diagnostics. [Report integration issues](https://github.com/swiftyspiffy/hass-opensnooze/issues/new/choose) with made-up readings and no pairing codes. For app support, use [OpenSnooze feedback](https://opensnooze.app/feedback).
 
 <!-- ha-marketplace:exclude-start -->
 ## Development
 
-See [Contributing](CONTRIBUTING.md) for the [machine identity fields](CONTRIBUTING.md#machine-identity), local tests and release checks. This integration is available under the [MIT License](LICENSE).
+See [Contributing](CONTRIBUTING.md) for [machine identity fields](CONTRIBUTING.md#machine-identity), local tests and release checks. This integration is available under the [MIT License](LICENSE).
 <!-- ha-marketplace:exclude-end -->
