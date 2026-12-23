@@ -25,10 +25,19 @@
     "step": {
       "init": {
         "title": "Connect your phone",
-        "description": "View the address and QR code for this connection. Keep them private. Anyone on your network with the address can send updates.",
+        "description": "View the private pairing code or allow this phone to send updates over Tailscale.",
         "menu_options": {
-          "pair": "Show pairing code"
+          "pair": "Show pairing code",
+          "tailscale": "Allow a phone over Tailscale"
         }
+      },
+      "tailscale": {
+        "title": "Allow a phone over Tailscale",
+        "description": "Open Tailscale on your phone and copy this phone’s IPv4 address starting with 100. Enter it below to allow updates from that address as well as your home network. Only use this if Home Assistant sees your phone’s own address.\n\nLeave this field empty and save to return to home network only. Your pairing code stays the same.",
+        "data": {
+          "tailscale_ip": "Phone’s Tailscale IPv4 address"
+        },
+        "submit": "Save"
       },
       "pair": {
         "title": "OpenSnooze pairing code",
@@ -38,6 +47,9 @@
         },
         "submit": "Done"
       }
+    },
+    "error": {
+      "invalid_tailscale_ip": "Enter one Tailscale IPv4 address between 100.64.0.0 and 100.127.255.255, or clear the field."
     }
   }
 }

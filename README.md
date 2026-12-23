@@ -64,6 +64,16 @@ To update manually, replace the `opensnooze` folder and restart. Keep the existi
 
 **Does the code use `http://`?** Check the local Home Assistant URL under [Settings → System → Network](https://www.home-assistant.io/docs/configuration/network/). Use a working HTTPS address for the same server with a certificate your phone trusts. Keep the original private `/api/webhook/…` path. Simply changing `http` to `https` won’t enable HTTPS.
 
+### Using Tailscale
+
+You can keep your existing HTTPS address and pairing code. Home Assistant can open on your phone over Tailscale while still ignoring local-only webhooks.
+
+1. In the **Tailscale** app, copy the **IPv4 address of this phone**. It starts with `100.`. Use the phone’s own address, even if the server also runs Tailscale.
+2. In **Home Assistant → Settings → Devices & services → OpenSnooze**, choose the gear next to that phone, then **Allow a phone over Tailscale** (version 0.3.0 or later).
+3. Paste the address, save, and [check the connection](#check-the-connection) from that phone.
+
+Home network access stays on. To remove the extra address, clear the field and save. Use this option only when Home Assistant sees the phone’s own Tailscale address. If you use a proxy, see [network requirements](SECURITY.md#tailscale).
+
 ### Check the connection
 
 1. In **OpenSnooze → Settings → Smart home**, tap your saved connection under **Your destinations**.

@@ -95,6 +95,77 @@ async def send(hass, entry, kind, remote="192.168.1.2", method="POST", **fields)
 
 
 @pytest.mark.asyncio
+async def test_tailscale_is_opt_in_per_pairing(hass, monkeypatch):
+    entry = await add_phone(hass)
+    other = await add_phone(hass, "Travel")
+    hook = entry.data["webhook_id"]
+    phone_ip = "100.101.102.103"
+    options = hass.config_entries.options
+
+    async def open_form():
+        menu = await options.async_init(entry.entry_id)
+        form = await options.async_configure(
+            menu["flow_id"], {"next_step_id": "tailscale"}
+        )
+        assert form["step_id"] == "tailscale"
+        assert hook not in str(form)
+        return form
+
+    assert await send(hass, entry, "session_started", remote=phone_ip) == 200
+    form = await open_form()
+    for invalid in (
+        "100.0.0.1",
+        "100.128.0.0",
+        "100.64.0.0/10",
+        "phone.ts.net",
+        "8.8.8.8",
+        "::1",
+    ):
+        result = await options.async_configure(
+            form["flow_id"], {"tailscale_ip": invalid}
+        )
+        assert result["errors"] == {"tailscale_ip": "invalid_tailscale_ip"}
+        assert not entry.options
+
+    result = await options.async_configure(
+        form["flow_id"], {"tailscale_ip": f" {phone_ip} "}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options == {"tailscale_ip": phone_ip}
+    assert entry.data == {"webhook_id": hook}
+    assert await send(hass, other, "session_started", remote=phone_ip) == 200
+    assert hass.states.get("binary_sensor.travel_therapy").state == "unknown"
+    for invalid in ("100.101.102.104", "8.8.8.8", "not-an-ip", None):
+        assert await send(hass, entry, "session_started", remote=invalid) == 200
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "custom_components.opensnooze.is_cloud_connection", lambda hass: True
+        )
+        for remote in (phone_ip, "192.168.1.2"):
+            assert await send(hass, entry, "session_started", remote=remote) == 200
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "unknown"
+    assert await send(hass, entry, "session_started", remote=phone_ip) == 204
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "on"
+    assert await send(hass, entry, "test") == 204
+    assert await send(hass, entry, "test", remote="fd00::2") == 204
+
+    menu = await options.async_init(entry.entry_id)
+    pair = await options.async_configure(menu["flow_id"], {"next_step_id": "pair"})
+    assert pairing_address(pair).endswith("/" + hook)
+    await options.async_configure(pair["flow_id"], {})
+    assert entry.options == {"tailscale_ip": phone_ip}
+    form = await open_form()
+    await options.async_configure(form["flow_id"], {})
+    await hass.async_block_till_done()
+    assert not entry.options
+    assert await send(hass, entry, "session_ended", remote=phone_ip) == 200
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "on"
+    assert await send(hass, entry, "session_ended") == 204
+    assert hass.states.get("binary_sensor.bedside_therapy").state == "off"
+
+
+@pytest.mark.asyncio
 async def test_local_webhook(hass, tmp_path):
     entry = await add_phone(hass)
     hook = entry.data["webhook_id"]
@@ -109,7 +180,7 @@ async def test_local_webhook(hass, tmp_path):
     options = hass.config_entries.options
     menu = await options.async_init(entry.entry_id)
     assert menu["type"] == "menu"
-    assert menu["menu_options"] == ["pair"]
+    assert menu["menu_options"] == ["pair", "tailscale"]
     assert hook not in str(menu)
     reveal = await options.async_configure(menu["flow_id"], {"next_step_id": "pair"})
     assert pairing_address(reveal) == address

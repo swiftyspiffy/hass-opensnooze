@@ -7,7 +7,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.network import NoURLAvailableError
 
-from . import DOMAIN
+from . import CONF_TAILSCALE_IP, DOMAIN, tailscale_address
 
 
 def _pairing_form(hass, hook):
@@ -61,11 +61,40 @@ class OpenSnoozeFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(**_pairing_form(self.hass, self._hook))
 
 
-class OpenSnoozeOptionsFlow(config_entries.OptionsFlow):
+class OpenSnoozeOptionsFlow(config_entries.OptionsFlowWithReload):
     """Reveal the current address only after an explicit menu choice."""
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["pair"])
+        return self.async_show_menu(step_id="init", menu_options=["pair", "tailscale"])
+
+    async def async_step_tailscale(self, user_input=None):
+        options = dict(self.config_entry.options)
+        errors = {}
+        if user_input is not None:
+            value = user_input.get(CONF_TAILSCALE_IP, "").strip()
+            if value and tailscale_address(value) is None:
+                errors[CONF_TAILSCALE_IP] = "invalid_tailscale_ip"
+            else:
+                if value:
+                    options[CONF_TAILSCALE_IP] = value
+                else:
+                    options.pop(CONF_TAILSCALE_IP, None)
+                return self.async_create_entry(title="", data=options)
+        return self.async_show_form(
+            step_id="tailscale",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Optional(
+                        CONF_TAILSCALE_IP,
+                        description={
+                            "suggested_value": options.get(CONF_TAILSCALE_IP, "")
+                        },
+                    ): str,
+                }
+            ),
+            errors=errors,
+            last_step=True,
+        )
 
     async def async_step_pair(self, user_input=None):
         if user_input is not None:

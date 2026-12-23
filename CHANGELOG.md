@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Allow updates from one phone’s Tailscale IPv4 address in addition to the home network. This is optional and off by default.
+- Open **Settings → Devices & services → OpenSnooze**, choose the gear next to your phone, then **Allow a phone over Tailscale**. Clear the field to return to local-only access.
+- Keep your existing pairing code, HTTPS address, devices, entities and automations. No phone app update is required.
+
 ## 0.2.1
 
 This maintenance release updates the version number to verify Marketplace upgrades from 0.2.0. Integration behavior, phone pairings and entity IDs are unchanged.

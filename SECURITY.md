@@ -14,6 +14,12 @@ Each phone gets its own [local Home Assistant webhook](https://www.home-assistan
 - Avoid sharing setup screenshots and raw Home Assistant or proxy logs. They can include webhook IDs. The integration itself does not log request bodies.
 - Keep critical actions independent of these events. Simulated messages, missed sessions and delayed deliveries can all affect automations.
 
+### Tailscale
+
+By default, Home Assistant enforces local-only access. A phone pairing can optionally also accept requests from **one IPv4 address** in the Tailscale range. The integration uses the client address resolved by Home Assistant and the same webhook secret. It rejects Home Assistant Cloud requests and ignores missing or invalid client addresses. It does not read forwarding headers or contact Tailscale.
+
+This range is also used by other networks. An IP address alone cannot verify a device’s identity. Keep the webhook private, use HTTPS, and restrict access to trusted networks. If you use a reverse proxy, configure Home Assistant to trust only the intended proxy and verify that it preserves the actual client address. Never allow a shared proxy address in place of a phone. Clear the setting if you remove or replace the phone.
+
 ### If the address leaks
 
 1. Pause affected automations. Remove the affected phone’s OpenSnooze entry in **Settings → Devices & services** to revoke the URL. Viewing the QR code again or forgetting the destination on the phone alone does not revoke it.

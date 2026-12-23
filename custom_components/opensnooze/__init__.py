@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from functools import partial
+from ipaddress import IPv4Address, IPv4Network, ip_address
 
 from aiohttp import web
 from homeassistant.components import webhook
@@ -12,18 +13,33 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util import network as network_util
 
 from .device import Device
 from .protocol import parse, parse_machine
 
 DOMAIN = "opensnooze"
+CONF_TAILSCALE_IP = "tailscale_ip"
+TAILSCALE_NETWORK = IPv4Network("100.64.0.0/10")
 MAX_BODY_BYTES = 4096
 MAX_MACHINES = 32
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
 _LOGGER = logging.getLogger(__name__)
+
+
+def tailscale_address(value):
+    """Only one explicit IPv4 address can extend the local network check."""
+    if not isinstance(value, str):
+        return None
+    try:
+        address = IPv4Address(value)
+    except ValueError:
+        return None
+    return address if address in TAILSCALE_NETWORK else None
 
 
 def storage(hass, entry):
@@ -38,6 +54,7 @@ class Receiver:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
+        self.tailscale_ip = tailscale_address(entry.options.get(CONF_TAILSCALE_IP))
         self.store = storage(hass, entry)
         self.lock = asyncio.Lock()
         self.phone = Device(hass, entry)
@@ -104,6 +121,18 @@ class Receiver:
         )
 
     async def handle(self, hass, webhook_id, request):
+        # Core enforces local_only for default pairings. With a phone exception,
+        # use the client address already resolved by HA's trusted proxy handling.
+        if self.tailscale_ip is not None:
+            if is_cloud_connection(hass) or request.remote is None:
+                return web.Response(status=200)
+            try:
+                remote = ip_address(request.remote)
+            except ValueError:
+                return web.Response(status=200)
+            if remote != self.tailscale_ip and not network_util.is_local(remote):
+                # Match Core's response for a blocked or unknown webhook.
+                return web.Response(status=200)
         if (
             request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
             != "application/json"
@@ -210,7 +239,7 @@ async def async_setup_entry(hass, entry):
         entry.title,
         hook,
         receiver.handle,
-        local_only=True,
+        local_only=receiver.tailscale_ip is None,
         allowed_methods={"POST"},
     )
     entry.async_on_unload(partial(webhook.async_unregister, hass, hook))

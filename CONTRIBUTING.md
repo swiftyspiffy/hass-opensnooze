@@ -27,6 +27,12 @@ This example uses synthetic values for a temporary test instance.
 
 Omit both fields when the source is ambiguous or combined. Untagged updates, `test` and `simulated: true` go only to the paired phone. Identified updates apply to the machine and the phone subject to each device’s own ordering and retry checks. Test against a disposable pairing with ordinary version 1 payloads. The receiver returns HTTP 204 for accepted or duplicate updates, 400 for malformed identity fields, and 409 for a changed model or an attempt to exceed 32 machines per pairing.
 
+## Webhook delivery
+
+Treat HTTP 204 as an acknowledgement. Home Assistant may return HTTP 200 for an unknown or blocked webhook. Clients should report an unconfirmed delivery without replaying an ambiguous response. Verify receipt using the phone’s Update entity.
+
+Default pairings use Home Assistant’s local-only webhook registration. Setting a Tailscale address moves the check into the receiver before the body is read. Preserve the local address check and limit the exception to the specific phone pairing. Use Home Assistant’s resolved client address.
+
 ## Local checks
 
 Use Python 3.14 from the repository root. These tests create temporary Home Assistant instances and use synthetic data. You need no phone, machine, live instance, or credentials.
